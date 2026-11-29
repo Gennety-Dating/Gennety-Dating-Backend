@@ -131,9 +131,23 @@ The same day the founder dropped delivery: «давать ссылки на Bolt
    everything else except review text is stored as shown, so history draws the
    scene as it was — including «open now» at the time of the answer. Reviews:
    Phase 5.
-5. The model reads `[Place scene (venue) after this reply: «Win Bar» (id …)]`
+5. **Places content stays off our map (§15.2, founder 2026-11-29).** Google
+   Places terms forbid Places content «in conjunction with a non-Google
+   map», and the app's maps are MapLibre with our own tiles. The kinds that
+   draw our map — `venue` (the card rises out of the map), `regulars` (the
+   constellation lies on it) and `route` (the walk) — carry only our facts:
+   name, category, address, point, walking minutes and distance, the model's
+   reason and tags. Photo, rating, its count, price, open now, the hours label
+   and today's intervals are null or empty (`withoutPlacesContent`). `picks`,
+   `reviews`, `hours` and `versus` draw no map and keep them. The view applies
+   the rule again on every read (`placeSceneView`), so a scene stored before
+   the rule and a reviews board degraded to `venue` obey it too. The tool
+   result tells the model, for these kinds, not to name ratings, review
+   counts, prices, hours or photos in its reply. Google was never put in place
+   of our map: the founder finds it inconvenient and not ours.
+6. The model reads `[Place scene (venue) after this reply: «Win Bar» (id …)]`
    under its own earlier reply, so a follow-up can reuse the ids.
-6. A turn whose closing call says nothing after a scene gets «Смотри:» in the
+7. A turn whose closing call says nothing after a scene gets «Смотри:» in the
    person's language.
 
 ## Phase 5 — Reviews

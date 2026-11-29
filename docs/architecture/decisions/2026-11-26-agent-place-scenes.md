@@ -117,6 +117,30 @@ whether to accept that or take it up with Google; changing it is one line in
    MapLibre with our own tiles. This applies to every Places-sourced fact on
    any scene drawn on a map (and predates this change), not only to reviews.
 
+## 2026-11-29 — §15.2: no Places content on our map
+
+**Founder.** Putting Google's map in place of ours is inconvenient and not
+good-looking — no. He accepted the proposal instead: Places data (reviews,
+ratings, photos) only in scenes without a map; scenes on our map show only
+our own facts.
+
+**Decision.**
+1. `PLACE_SCENES_ON_OUR_MAP` = `venue`, `regulars`, `route` (shared).
+2. Their venues go out without photo, rating, rating count, price, open now,
+   hours label or today's intervals (`withoutPlacesContent`), at assembly and
+   again in `placeSceneView` — stored scenes and a reviews board degraded to
+   `venue` included.
+3. For these kinds the tool result tells the model not to name ratings,
+   review counts, prices, hours or photos in its reply.
+4. iOS applies the same rule to the wire (`ChatPlaceScene.Kind.drawsOurMap`,
+   `Venue.ownFacts`), so an old build of the server can't put them there.
+
+**Consciously not done.** The main app map (Canvas, MapLibre) already shows
+catalog photos copied from Places on its venue thumbnails; that predates the
+scenes and is the founder's call, raised separately. Opening hours are
+treated as Places content too (they come from Places), so the venue
+postcard lost its hours chip.
+
 **Deploy.** Still not deployed; same block in
 [pending.md](../../operations/deploy-journal/pending.md), order unchanged.
 

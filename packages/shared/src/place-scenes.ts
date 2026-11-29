@@ -18,6 +18,16 @@
 export const PLACE_SCENE_KINDS = ["venue", "picks", "regulars", "reviews", "hours", "route", "versus"] as const;
 export type PlaceSceneKind = (typeof PLACE_SCENE_KINDS)[number];
 
+/**
+ * Kinds drawn on our own map (MapLibre): the venue card rises out of the map,
+ * the regulars constellation and the walk lie on it. Google Places terms
+ * (§15.2) forbid showing Places content with a non-Google map, so these kinds
+ * carry only our own facts — no photo, rating, rating count, price or hours
+ * (founder, 2026-11-29). `picks`, `reviews`, `hours` and `versus` draw no map
+ * and keep Places content.
+ */
+export const PLACE_SCENES_ON_OUR_MAP: ReadonlySet<PlaceSceneKind> = new Set<PlaceSceneKind>(["venue", "regulars", "route"]);
+
 /** How many venues each kind carries (`ChatPlaceScene.venues`). */
 export const PLACE_SCENE_VENUES: Readonly<Record<PlaceSceneKind, { min: number; max: number }>> = {
   venue: { min: 1, max: 1 },

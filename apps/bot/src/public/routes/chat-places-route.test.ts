@@ -102,7 +102,9 @@ const REPLY = {
 };
 const STORED = {
   kind: "place_scene",
-  sceneKind: "venue",
+  // `hours` draws no map, so it keeps Places content (photo, hours) — the
+  // signing below has something to sign. A `venue` scene is checked apart.
+  sceneKind: "hours",
   title: "Win Bar",
   subtitle: null,
   venues: [{
@@ -119,7 +121,7 @@ const STORED = {
 
 /** `ChatPlaceScene`: the stored scene, its photo signed now, no internal id, no `versus` unless a duel. */
 function expectView(place: { venues: Array<Record<string, unknown>> } & Record<string, unknown>) {
-  expect(place).toMatchObject({ kind: "venue", title: "Win Bar", subtitle: null, anchors: [], dishes: [], links: [], footnote: null });
+  expect(place).toMatchObject({ kind: "hours", title: "Win Bar", subtitle: null, anchors: [], dishes: [], links: [], footnote: null });
   expect(place.venues[0]).toMatchObject({ id: "v1", hoursLabel: "до 23:00", openNow: true, today: [{ open: "12:00", close: "23:00" }] });
   expect(place.venues[0]!.photoUrl).toMatch(/^https:\/\/api\.gennety\.test\/v1\/venues\/v1\/photo\?w=1200&e=\d+&sig=[0-9a-f]{24}$/);
   expect(place.venues[0]).not.toHaveProperty("photoVenueId");
@@ -168,10 +170,21 @@ describe("history", () => {
     ];
   });
 
+  it("a venue scene stored before §15.2 reaches the app without Places content", async () => {
+    historyRows = [{ ...historyRows[0]!, attachment: { ...STORED, sceneKind: "venue" } }];
+    const res = await request(app()).get("/v1/chat/history").set(auth()).set("X-Gennety-Chat-Cards", "places");
+    const place = res.body.messages.find((m: { id: string }) => m.id === "a1").place;
+    expect(place.kind).toBe("venue");
+    expect(place.venues[0]).toMatchObject({
+      name: "Win Bar", address: "Хрещатик 1", photoUrl: null, rating: null, ratingCount: null,
+      priceLevel: null, openNow: null, hoursLabel: null, today: [],
+    });
+  });
+
   it("a build that sends `places`: the scene as shown, the photo signed now, no internal id", async () => {
     const res = await request(app()).get("/v1/chat/history").set(auth()).set("X-Gennety-Chat-Cards", "places");
     const a1 = res.body.messages.find((m: { id: string }) => m.id === "a1");
-    expect(a1.place).toMatchObject({ kind: "venue", title: "Win Bar", venues: [{ id: "v1", hoursLabel: "до 23:00", openNow: true }] });
+    expect(a1.place).toMatchObject({ kind: "hours", title: "Win Bar", venues: [{ id: "v1", hoursLabel: "до 23:00", openNow: true }] });
     expect(a1.place.venues[0].photoUrl).toMatch(/^https:\/\/api\.gennety\.test\/v1\/venues\/v1\/photo\?w=1200&e=\d+&sig=/);
     expect(a1.place.venues[0]).not.toHaveProperty("photoVenueId");
     expect(a1.place).not.toHaveProperty("versus");
@@ -240,6 +253,8 @@ describe("reviews board", () => {
       const place = res.body.messages[0].place;
       expect(place).toMatchObject({ kind: "venue", dishes: [], footnote: null });
       expect(place).not.toHaveProperty("reviews");
+      // A postcard on our map: no Places content (§15.2).
+      expect(place.venues[0]).toMatchObject({ photoUrl: null, rating: null, ratingCount: null, priceLevel: null, openNow: null, hoursLabel: null, today: [] });
     } finally {
       vi.unstubAllGlobals();
       delete process.env.PLACES_API_KEY;

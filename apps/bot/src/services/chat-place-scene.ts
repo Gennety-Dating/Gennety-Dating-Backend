@@ -13,6 +13,7 @@ import {
   PLACE_SCENE_KINDS,
   PLACE_SCENE_RULES,
   PLACE_SCENE_VENUES,
+  PLACE_SCENES_ON_OUR_MAP,
   PLACE_SEARCH_ABOUT_MAX_LEN,
   PLACE_SEARCH_LIMIT_MAX,
   PLACE_SUBTITLE_MAX_LEN,
@@ -358,6 +359,25 @@ function refused(error: string, instruction: string): PlaceSceneOutcome {
   return { ok: false, result: JSON.stringify({ success: false, error, instruction }) };
 }
 
+/**
+ * The venue without Places content (§15.2) for a scene on our own map: the
+ * photo, rating, its count, price and hours come from Google Places (the
+ * catalog keeps a copy). Name, category, address, point, walking minutes and
+ * metres, the agent's reason and our tags stay. Pure.
+ */
+export function withoutPlacesContent(venue: StoredPlaceVenue): StoredPlaceVenue {
+  return {
+    ...venue,
+    photoVenueId: null,
+    rating: null,
+    ratingCount: null,
+    priceLevel: null,
+    openNow: null,
+    hoursLabel: null,
+    today: [],
+  };
+}
+
 /** One venue as the scene shows it, every fact from the catalog. */
 export function sceneVenue(
   place: PlaceFacts,
@@ -541,6 +561,7 @@ export function assemblePlaceScene(args: unknown, ctx: PlaceSceneContext): Place
     return refused("no_start", "route needs one start in anchor_ids: an id from get_my_places or search_venues. Ask where they start from, or use kind venue.");
   }
 
+  const onOurMap = PLACE_SCENES_ON_OUR_MAP.has(kind);
   const venues = chosen.map(({ place, reason, tags }) => {
     let walk: PlaceWalk | null = origin ? placeWalk(origin, place) : null;
     if (kind === "regulars") {
@@ -553,7 +574,8 @@ export function assemblePlaceScene(args: unknown, ctx: PlaceSceneContext): Place
       walk = best?.walk ?? null;
       if (best) originLabel = best.regular.name;
     }
-    return sceneVenue(place, { language: ctx.language, now: ctx.now, walk, reason, tags });
+    const venue = sceneVenue(place, { language: ctx.language, now: ctx.now, walk, reason, tags });
+    return onOurMap ? withoutPlacesContent(venue) : venue;
   });
 
   const first = venues[0]!;
@@ -603,7 +625,9 @@ export function assemblePlaceScene(args: unknown, ctx: PlaceSceneContext): Place
         links: scene.links.map((l) => l.provider),
       },
       instruction:
-        "The scene is drawn AFTER your reply and shows the names, photo, rating, hours and minutes. Now write 1–2 short sentences in their language that add what it does not show — why it fits them, when to go, what to watch for. Do not repeat its facts." +
+        (onOurMap
+          ? "The scene is drawn AFTER your reply on our own map and shows the names and the walk. Now write 1–2 short sentences in their language — why it fits them, when to go, what to watch for. Google's terms forbid its data next to our map: do not mention ratings, review counts, prices, opening hours or photos in this reply."
+          : "The scene is drawn AFTER your reply and shows the names, photo, rating, hours and minutes. Now write 1–2 short sentences in their language that add what it does not show — why it fits them, when to go, what to watch for. Do not repeat its facts.") +
         (kind === "reviews"
           ? ` Real reviews are pinned on the board: do not quote, sum up or invent any.${scene.dishes.length === 0 ? " No dish was named in them: name no dish." : ""}`
           : ""),
@@ -843,11 +867,15 @@ export function placeSceneView(scene: PlaceScene, photoUrl: (venueId: string) =>
   // A reviews board without its reviews is a postcard of the venue.
   const board = scene.sceneKind === "reviews" && scene.reviews.length >= PLACE_REVIEWS.min;
   const degraded = scene.sceneKind === "reviews" && !board;
+  const kind = degraded ? "venue" : scene.sceneKind;
+  // §15.2 once more at the door: scenes stored before 2026-11-29 and a board
+  // degraded to a postcard still carry Places content — not on our map.
+  const venues = PLACE_SCENES_ON_OUR_MAP.has(kind) ? scene.venues.map(withoutPlacesContent) : scene.venues;
   return {
-    kind: degraded ? "venue" : scene.sceneKind,
+    kind,
     title: scene.title,
     subtitle: scene.subtitle,
-    venues: scene.venues.map(({ photoVenueId, ...venue }) => ({
+    venues: venues.map(({ photoVenueId, ...venue }) => ({
       ...venue,
       photoUrl: photoVenueId ? photoUrl(photoVenueId) : null,
     })),

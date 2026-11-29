@@ -25,7 +25,7 @@ const {
   GET_MY_PLACES_TOOL,
 } = await import("./chat-place-scene.js");
 const { indexPlaces, toPlaceFacts } = await import("./place-catalog.js");
-const { PLACE_LINK_PROVIDERS, PLACE_SCENE_KINDS } = await import("@gennety/shared");
+const { PLACE_LINK_PROVIDERS, PLACE_SCENE_KINDS, PLACE_SCENES_ON_OUR_MAP } = await import("@gennety/shared");
 type Row = Parameters<typeof toPlaceFacts>[0][number];
 
 const THU_10 = new Date("2026-11-26T08:00:00Z");
@@ -80,7 +80,52 @@ const refusal = (args: unknown, c = ctx) => {
 };
 
 describe("assemblePlaceScene — facts come from the catalog", () => {
-  it("venue: every fact filled server-side, labels in their language", () => {
+  it("hours: every fact filled server-side, labels in their language", () => {
+    const { scene } = ok({ kind: "hours", title: "Открыто", venues: [{ id: "a", reason: "тихо и вкусно", rating: 1 }] });
+    expect(scene.venues[0]).toMatchObject({
+      id: "a",
+      name: "Win Bar",
+      categoryLabel: "Ресторан",
+      address: "вул. Хрещатик, 1",
+      lat: 50.45,
+      photoVenueId: "a",
+      rating: 4.6,
+      ratingCount: 320,
+      priceLevel: 2,
+      openNow: true,
+      hoursLabel: "до 22:00",
+      today: [{ open: "09:00", close: "22:00" }],
+      nowLocal: "10:00",
+      reason: "тихо и вкусно",
+      walkMinutes: null,
+    });
+  });
+
+  it("scenes on our map carry only our facts (Places §15.2); the reply is told to name none", () => {
+    expect([...PLACE_SCENES_ON_OUR_MAP].sort()).toEqual(["regulars", "route", "venue"]);
+    const scenes = [
+      ok({ kind: "venue", title: "x", venues: [{ id: "a" }] }),
+      ok({ kind: "regulars", title: "x", venues: [{ id: "b" }] }),
+      ok({ kind: "route", title: "x", venues: [{ id: "a" }], anchor_ids: ["pl-gym"] }),
+    ];
+    for (const { scene, result } of scenes) {
+      expect(scene.venues[0]).toMatchObject({
+        photoVenueId: null, rating: null, ratingCount: null, priceLevel: null, openNow: null, hoursLabel: null, today: [],
+      });
+      expect(scene.venues[0]!.name.length).toBeGreaterThan(0);
+      expect(JSON.parse(result).instruction).toContain("do not mention ratings");
+    }
+    for (const kind of ["picks", "versus"] as const) {
+      const { scene, result } = ok({ kind, title: "x", venues: [{ id: "a" }, { id: "b" }] });
+      expect(scene.venues[0]!.rating).toBe(4.6);
+      expect(JSON.parse(result).instruction).not.toContain("do not mention ratings");
+    }
+    // Stored before the rule: the view strips it at the door.
+    const old = { ...ok({ kind: "hours", title: "x", venues: [{ id: "a" }] }).scene, sceneKind: "venue" as const };
+    expect(placeSceneView(old, (id) => `https://img.test/${id}`).venues[0]).toMatchObject({ photoUrl: null, rating: null, hoursLabel: null });
+  });
+
+  it("venue: our facts filled server-side, labels in their language", () => {
     const { scene, result } = ok({ kind: "venue", title: "Вот он", venues: [{ id: "a", reason: "тихо и вкусно", rating: 1 }] });
     expect(scene.venues[0]).toMatchObject({
       id: "a",
@@ -88,12 +133,6 @@ describe("assemblePlaceScene — facts come from the catalog", () => {
       categoryLabel: "Ресторан",
       address: "вул. Хрещатик, 1",
       lat: 50.45,
-      rating: 4.6,
-      ratingCount: 320,
-      priceLevel: 2,
-      openNow: true,
-      hoursLabel: "до 22:00",
-      today: [{ open: "09:00", close: "22:00" }],
       nowLocal: "10:00",
       reason: "тихо и вкусно",
       walkMinutes: null,
