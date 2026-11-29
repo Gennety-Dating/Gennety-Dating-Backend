@@ -160,8 +160,8 @@ describe("search, then the scene", () => {
     const turn = await runChatTurn({ userId: USER, text: "где выпить вина?", imageUrls: [], chatCards: PLACES }, { fetchFn, consent });
     expect(toolReply(1).venues[0]).toMatchObject({ id: "v1", name: "Win Bar", category: "Бар" });
     expect(toolReply(2)).toMatchObject({ success: true });
-    // As stored: the route signs the photo (`placeSceneView`).
-    expect(turn.place).toMatchObject({ kind: "place_scene", sceneKind: "venue", title: "Win Bar", venues: [{ id: "v1", name: "Win Bar", categoryLabel: "Бар", photoVenueId: "v1" }] });
+    // As stored. A venue scene lies on our map, so it keeps no Places photo (§15.2).
+    expect(turn.place).toMatchObject({ kind: "place_scene", sceneKind: "venue", title: "Win Bar", venues: [{ id: "v1", name: "Win Bar", categoryLabel: "Бар", photoVenueId: null, rating: null }] });
     expect(turn.content).toBe("Там тихо до восьми — успеешь поговорить.");
     const stored = messageCreate.mock.calls.at(-1)![0].data.attachment as { kind: string; sceneKind: string };
     expect(stored).toMatchObject({ kind: "place_scene", sceneKind: "venue" });
