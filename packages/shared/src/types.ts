@@ -219,6 +219,8 @@ export interface SessionData {
   agentReplies?: { items: Array<{ id: string; kind: "answer" | "step" | "clarify" | "close"; text: string }>; at: number } | null;
   /** Agent replies in a row whose chips the person ignored (typed instead). */
   agentRepliesIgnored?: number;
+  /** Agent replies since the last one that showed chips (the pause after two ignored sets). */
+  agentRepliesSinceShown?: number;
   /** When danger was last seen in the agent chat: no chips for the next six hours. */
   agentRepliesSafetyAt?: number | null;
   /** When this agent conversation started (first turn after six quiet hours) and how many turns it has. */

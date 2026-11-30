@@ -219,6 +219,20 @@ describe("app surface", () => {
     expect(prompt).not.toMatch(/lands in this chat/);
   });
 
+  it("carries the same bubble rhythm and human-voice rule as Telegram (2026-11-30)", async () => {
+    const app = await appPrompt("none");
+    userFind.mockResolvedValue(userRow(null, "America/New_York"));
+    const tg = await buildSystemPrompt(BigInt(1));
+    for (const line of [
+      "**Human voice.**",
+      "TWO bubbles, the default: a short reaction to what they said, then the substance.",
+      "THREE bubbles: advice with a concrete step — the reaction, your view, then the step or a ready line they can send.",
+    ]) {
+      expect(app).toContain(line);
+      expect(tg).toContain(line);
+    }
+  });
+
   it("names the app's own screens and App Store billing", async () => {
     const prompt = await appPrompt("none");
     expect(prompt).toContain("In the app: Today");

@@ -16,21 +16,30 @@ export const SUGGESTED_REPLIES = {
   maxAnswers: 3,
   /** Chips the model may return, before the exit is added. */
   maxModelChips: 3,
+  /** Continuation chips in the person's voice («Помоги написать ему», «Почему так?»). */
+  maxClarify: 2,
   /** Longest chip text, in characters (the shorter the better). */
   maxChipChars: 32,
-  /** The exit joins the set once a chat has this many of the person's turns… */
-  exitAfterTurns: 12,
-  /** …or has been running this long. */
+  /**
+   * The exit «На сегодня всё» is night-only (decision 2026-11-30-agent-bubbles, «Human voice»):
+   * from this local hour (inclusive) to `nightToHour`, and only in a chat that
+   * has been running at least `exitAfterMs`.
+   */
+  exitFromHour: 1,
   exitAfterMs: 30 * 60 * 1000,
-  /** Local hours when the exit is first and the set is cut (start inclusive, end exclusive). */
+  /** Local hours when the set is cut to two chips (start inclusive, end exclusive). */
   nightFromHour: 23,
   nightToHour: 5,
-  /** Shown-and-ignored sets in a row after which the chat gets no more chips. */
-  ignoredInARowStop: 2,
+  /** Shown-and-ignored sets in a row after which chips pause… */
+  ignoredInARowPause: 2,
+  /** …for this many agent replies, then come back. */
+  ignoredPauseReplies: 2,
   /** Hard cap of the chips model call. Past it, no chips. */
-  modelTimeoutMs: 2500,
-  /** How long `GET …/replies` waits for a call still in flight. */
-  pollWaitMs: 3000,
+  modelTimeoutMs: 4000,
+  /** How long `GET …/replies` waits for a call still in flight (above the model cap). */
+  pollWaitMs: 5000,
+  /** Telegram: how long the last bubble waits for the chips before going out without them. */
+  telegramLastBubbleWaitMs: 2500,
   /** Agent rows the model reads before the reply (text only). */
   contextRows: 6,
   /** Share of people (by a stable hash) held out with no chips, for the comparison. */
@@ -45,7 +54,7 @@ export const SUGGESTED_REPLIES = {
 export const REPLIES_CARD_CLIENT_TOKEN = "replies";
 
 /**
- * Goodbyes, thanks and «ok» (agent concept rule 6): the reply is one warm line
+ * Goodbyes, thanks and «ok» (agent concept rule 7): the reply is one warm line
  * and nothing comes after it, so no chips. Matched on the person's whole turn,
  * lower-cased, with punctuation and emoji stripped. Short and literal on
  * purpose — the model's own verdict covers the rest.
@@ -126,7 +135,7 @@ const LEAVING_FILLER = new Set([
   "danke", "gut", "alles", "klar", "dzięki", "dziękuję", "dobra", "spoko",
 ]);
 
-/** Is this whole turn a goodbye, a thanks or an «ok» (agent concept rule 6)? */
+/** Is this whole turn a goodbye, a thanks or an «ok» (agent concept rule 7)? */
 export function isLeavingTurn(text: string): boolean {
   const norm = normalizeChipText(text);
   if (!norm || norm.length > 40) return false;

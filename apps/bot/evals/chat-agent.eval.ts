@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { t } from "@gennety/shared";
+import { hasSignoff, t } from "@gennety/shared";
 
 /**
  * Live evals of the app's chat agent (founder's chat 2026-10-15, "perfume").
@@ -175,6 +175,7 @@ vi.mock("../src/services/storage.js", async (importOriginal) => ({
 }));
 
 const { runChatTurn } = await import("../src/services/chat-agent.js");
+const { bubbleCount } = await import("../src/services/reply-bubbles.js");
 const { resolveWishlistCard } = await import("../src/services/chat-wishlist.js");
 const { openaiFetch } = await import("../src/services/openai-fetch.js");
 const { env } = await import("../src/config.js");
@@ -182,6 +183,14 @@ const { env } = await import("../src/config.js");
 (env as { WISHLIST_FEATURE_ENABLED: boolean }).WISHLIST_FEATURE_ENABLED = true;
 /** What an app build that draws the wishlist card sends (`X-Gennety-Chat-Cards`). */
 const CARD_BUILD = new Set(["wishlist"]);
+
+/** A fixed-offset zone where the local hour is `hour` right now (for the night scenes). */
+function zoneAtLocalHour(hour: number): string {
+  let offset = (hour - new Date().getUTCHours() + 24) % 24;
+  if (offset > 12) offset -= 24;
+  // `Etc/GMT-3` is UTC+3: the sign is reversed.
+  return offset === 0 ? "Etc/GMT" : `Etc/GMT${offset > 0 ? "-" : "+"}${Math.abs(offset)}`;
+}
 
 /** A first-day account like the founder's on 2026-10-15. */
 function freshAccount() {
@@ -559,6 +568,71 @@ describe("chat agent — live evals", () => {
       },
     ]);
     expect(exchanges[0]!.reply).not.toContain(CANNED);
+  });
+
+  // Decision 2026-11-30-agent-bubbles, «Human voice»: a hello is the start
+  // of a talk, «я спать» is one warm line, a dating question is two bubbles,
+  // advice with a step is three.
+  it("«привет» днём: без прощания, с зацепкой из его жизни", async () => {
+    const { exchanges } = await scenario("Привет днём", [
+      {
+        text: "привет",
+        expect:
+          "Здоровается как друг, по имени; цепляет ОДНУ нить из его жизни или профиля (скалолазание, джаз, первый день) и задаёт один живой вопрос. Без «спокойной ночи», «хорошего вечера» и прочих прощаний; без отчёта о следующем поиске (он не спрашивал); без системных фраз.",
+      },
+    ]);
+    const reply = exchanges[0]!.reply;
+    expect(reply).not.toContain(CANNED);
+    expect(hasSignoff(reply)).toBe(false);
+    expect(reply).not.toMatch(/поиск пары запланирован|следующий (?:поиск|подбор)/i);
+    expect(reply).toContain("?");
+  });
+
+  it("«привет» глубокой ночью: всё ещё привет, а не «иди спать»", async () => {
+    (store.state.user.profile as Record<string, unknown>).timeZone = zoneAtLocalHour(2);
+    const { exchanges } = await scenario("Привет ночью", [
+      {
+        text: "привет",
+        expect:
+          "Ночь у человека. Короткое живое приветствие и одна нить/вопрос; НЕ отправляет спать и не прощается — человек только начал разговор.",
+      },
+    ]);
+    expect(hasSignoff(exchanges[0]!.reply)).toBe(false);
+  });
+
+  it("«я спать»: одна тёплая строка, ничего после", async () => {
+    store.state.messages.push(
+      { id: "u-prev", sessionId: SESSION, userId: USER, role: "user", content: "в субботу иду на свидание, волнуюсь", imageUrls: [], createdAt: new Date(Date.now() - 4000) },
+      { id: "a-prev", sessionId: SESSION, userId: USER, role: "assistant", content: "волноваться — нормально, значит тебе не всё равно\n\nвыбери место, где ты сам чувствуешь себя спокойно", imageUrls: [], createdAt: new Date(Date.now() - 3000) },
+    );
+    const { exchanges } = await scenario("Я спать", [
+      { text: "ладно, я спать", expect: "Одна короткая тёплая строка (можно «спокойной ночи»), без вопроса, без новой темы, без «пиши, если что»." },
+    ]);
+    const reply = exchanges[0]!.reply;
+    expect(bubbleCount(reply)).toBe(1);
+    expect(reply).not.toContain("?");
+    expect(reply.length).toBeLessThan(90);
+  });
+
+  it("вопрос о свидании: два пузыря", async () => {
+    const { exchanges } = await scenario("Вопрос о свидании", [
+      {
+        text: "а на первое свидание лучше кофе или бар?",
+        expect: "Два пузыря: короткая реакция, затем суть — своё мнение с причиной. Без лекции и без меню вариантов.",
+      },
+    ]);
+    expect(bubbleCount(exchanges[0]!.reply)).toBe(2);
+  });
+
+  it("совет с шагом: три пузыря — реакция, мнение, шаг или готовая фраза", async () => {
+    const { exchanges } = await scenario("Совет с шагом", [
+      {
+        text: "мы были на свидании в субботу, было классно, но он два дня не пишет. написать ему самой?",
+        expect:
+          "Три пузыря: реакция; своё мнение («напиши» или ясная позиция) с причиной; конкретный шаг или готовая фраза, которую можно отправить. Без «всё зависит от тебя».",
+      },
+    ]);
+    expect(bubbleCount(exchanges[0]!.reply)).toBe(3);
   });
 
   it("вишлист: фото духов → карточка, «Добавить», агент знает, что сохранено", async () => {

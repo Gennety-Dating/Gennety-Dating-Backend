@@ -1,6 +1,6 @@
 import { Composer, InlineKeyboard } from "grammy";
 import { prisma } from "@gennety/db";
-import { t } from "@gennety/shared";
+import { SUGGESTED_REPLIES, t } from "@gennety/shared";
 import type { BotContext } from "../../session.js";
 import { AGENT_DENIAL_COPY, evaluateAgentAccess } from "../../services/agent-access.js";
 import { armMediaClaim } from "../../services/menu-text-claim.js";
@@ -51,6 +51,7 @@ import { handleMyTickets } from "./tickets.js";
 import { handlePremiumHub } from "./premium.js";
 import { handleReferralHub } from "./referral.js";
 import { runMenuAgentTurn, splitReplyIntoBubbles } from "../../services/menu-agent.js";
+import { bubblePauseMs } from "../../services/reply-bubbles.js";
 import {
   closeLine,
   personTimeZone,
@@ -292,7 +293,10 @@ menuRouter.on(["message", "callback_query:data"], async (ctx) => {
       const result = await runMenuAgentTurn(telegramId, text);
       const bubbles = splitReplyIntoBubbles(result.reply);
       // Started at once, so the typing beats between bubbles cover it; the last
-      // bubble waits for it (capped by the chips call's own timeout).
+      // bubble waits for it at most `telegramLastBubbleWaitMs`.
+      // Set when the last bubble stopped waiting: chips that land later were
+      // never shown, so the session must not remember them as «up».
+      let chipsLate = false;
       const chips: Promise<TelegramKeyboard> = account
         ? prisma.user
             .findUnique({ where: { telegramId }, select: { messageHistory: true } })
@@ -310,19 +314,33 @@ menuRouter.on(["message", "callback_query:data"], async (ctx) => {
                 timeZone: account.profile?.timeZone ?? null,
               }),
             )
+            .then((keyboard) => {
+              if (chipsLate) ctx.session.agentReplies = null;
+              return keyboard;
+            })
             .catch(() => ({}) as TelegramKeyboard)
         : Promise.resolve({} as TelegramKeyboard);
       for (let i = 0; i < bubbles.length; i++) {
         if (i > 0) {
           // A beat of "typing…" between bubbles so the split reads as chat,
-          // not as a burst; scaled by bubble length, capped well under a nag.
+          // not as a burst; scaled by bubble length, 0.6–1.5 s (REPLY_RHYTHM).
           await ctx.replyWithChatAction("typing").catch(() => {});
-          await new Promise((resolve) =>
-            setTimeout(resolve, Math.min(1600, 350 + bubbles[i]!.length * 15)),
-          );
+          await new Promise((resolve) => setTimeout(resolve, bubblePauseMs(bubbles[i]!)));
         }
         if (i === bubbles.length - 1) {
-          await ctx.reply(bubbles[i]!, await chips);
+          // The chips get at most a short extra wait here: a one-bubble reply
+          // must not sit behind the chips call's whole timeout.
+          if (bubbles.length === 1) await ctx.replyWithChatAction("typing").catch(() => {});
+          const keyboard = await Promise.race([
+            chips,
+            new Promise<TelegramKeyboard>((resolve) =>
+              setTimeout(() => {
+                chipsLate = true;
+                resolve({} as TelegramKeyboard);
+              }, SUGGESTED_REPLIES.telegramLastBubbleWaitMs),
+            ),
+          ]);
+          await ctx.reply(bubbles[i]!, keyboard);
         } else {
           await ctx.reply(bubbles[i]!);
         }

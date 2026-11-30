@@ -64,6 +64,7 @@ import { emergencyCancelOpen } from "./emergency-cancel.js";
 import { STALL_ASK_CANCEL_PREFIX } from "./match-stall.js";
 import { setUserLanguage, setUserTheme } from "./user-preferences.js";
 import { stripMarkdownEmphasis } from "./reply-text.js";
+import { rebubble, shapeReply } from "./reply-bubbles.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -145,69 +146,20 @@ export interface MenuAgentResult {
 const MAX_REPLY_BUBBLES = 3;
 
 /**
- * Below this length a reply is one thought and ships as one message, however
- * many sentences it happens to contain — «готово ✨ жду вторую сторону» split in
- * two is worse, not chattier. Above it, the reply carries enough substance that
- * two smaller messages read better than one line.
- */
-const AUTO_SPLIT_MIN_CHARS = 90;
-
-/** Sentence end followed by whitespace — the only place an auto-split may cut. */
-const SENTENCE_BOUNDARY = /(?<=[.!?…])\s+/g;
-
-/**
- * Split a single-block reply in two at the sentence boundary nearest its
- * midpoint, or return null when it should stay one message.
- *
- * BASE_PERSONA asks the model to author the bubbles itself with blank lines,
- * and that is the good path — the model knows where a thought ends. This is the
- * floor under it: the model does not always comply, and "the concierge answers
- * in one wall of text" is the actual complaint. Deliberately narrow — two
- * guards, both of which protect a reply that is genuinely one breath:
- * `AUTO_SPLIT_MIN_CHARS` and needing a real interior sentence boundary. It
- * yields at most TWO bubbles; three stay model-authored, because guessing two
- * cut points inside prose we didn't write is how this reads as a machine
- * chopping text.
- */
-function autoSplitSingleBlock(text: string): [string, string] | null {
-  if (text.length < AUTO_SPLIT_MIN_CHARS) return null;
-
-  const cuts: number[] = [];
-  for (const match of text.matchAll(SENTENCE_BOUNDARY)) {
-    const end = match.index + match[0].length;
-    // A boundary at the very end isn't interior — there'd be nothing after it.
-    if (end < text.length) cuts.push(end);
-  }
-  if (cuts.length === 0) return null;
-
-  const mid = text.length / 2;
-  const cut = cuts.reduce((best, candidate) =>
-    Math.abs(candidate - mid) < Math.abs(best - mid) ? candidate : best,
-  );
-  const head = text.slice(0, cut).trim();
-  const tail = text.slice(cut).trim();
-  if (!head || !tail) return null;
-  return [head, tail];
-}
-
-
-/**
  * Split a model reply into chat bubbles on blank lines (BASE_PERSONA asks the
  * model to separate distinct thoughts that way). Overflow folds into the last
- * bubble so nothing is dropped; a single block that is long enough and has an
- * interior sentence boundary is split in two by `autoSplitSingleBlock`, so a
- * non-compliant reply still lands as chat rather than as a wall of text.
+ * bubble so nothing is dropped. A long single block is cut at sentence breaks
+ * by `rebubble` — the same rule as the app's (decision
+ * 2026-11-30-agent-bubbles «Human voice»); the turn already stores the reply shaped by
+ * `shapeReply`, so this only repeats it for replies that bypass the turn.
  * Also strips markdown emphasis — the bubbles are sent as plain text.
  */
 export function splitReplyIntoBubbles(reply: string): string[] {
-  const parts = stripMarkdownEmphasis(reply)
+  const parts = rebubble(stripMarkdownEmphasis(reply))
     .split(/\n{2,}/)
     .map((p) => p.trim())
     .filter(Boolean);
   if (parts.length === 0) return [reply.trim()].filter(Boolean);
-  if (parts.length === 1) {
-    return autoSplitSingleBlock(parts[0]!) ?? parts;
-  }
   if (parts.length > MAX_REPLY_BUBBLES) {
     return [
       ...parts.slice(0, MAX_REPLY_BUBBLES - 1),
@@ -2222,6 +2174,19 @@ async function runMenuAgentTurnUnqueued(
   // window plus this turn — so the first agent turn erased the onboarding
   // transcript and every later one erased whatever had aged out of the window,
   // although the admin dialogs viewer reads this column as the conversation.
+  // The bubble rhythm and the greeting guard, shared with the app (decision
+  // 2026-11-30-agent-bubbles «Human voice»). Shaped before it is stored, so the model
+  // reads its own past replies back in the same bubbles.
+  if (!llmFailed) {
+    const final = history
+      .slice(turnStart)
+      .reverse()
+      .find((m) => m.role === "assistant" && typeof m.content === "string" && m.content);
+    if (final && typeof final.content === "string") {
+      final.content = shapeReply({ userText: userMessage, reply: stripMarkdownEmphasis(final.content), surface: "telegram" });
+    }
+  }
+
   const stamp = Date.now();
   const thisTurn: StoredChatMessage[] = history
     .slice(turnStart)

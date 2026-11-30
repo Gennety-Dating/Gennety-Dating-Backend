@@ -53,6 +53,29 @@ describe("computeReplyRows", () => {
   });
 });
 
+describe("why no chips and the bubble mix (2026-11-30)", () => {
+  it("counts skip reasons over all agent replies and the bubble shares of both arms", () => {
+    const skip = (reason: string) => ({ kind: "suggested_replies" as const, items: [], tapped: null, skip: reason, at: at(11).toISOString() });
+    const rows = computeReplyRows({
+      days: new Set([day]),
+      eligible: null,
+      holdout: (id) => id === "h",
+      chats: [
+        chat({ userId: "a", sets: [tappedStep, skip("quiet"), skip("model_no")], bubbles: [1, 2, 1] }),
+        chat({ userId: "h", sessionId: "s3", sets: [skip("quiet")], bubbles: [0, 4, 0] }),
+      ],
+      steps: [],
+    });
+    const get = (metric: string, dim = "") => rows.find((r) => r.metric === metric && r.dim === dim);
+    expect(get("agent_replies_shown_share")).toMatchObject({ value: 1 / 4, n: 4 });
+    expect(get("agent_replies_skip_share", "quiet")).toMatchObject({ value: 1 / 4, n: 4 });
+    expect(get("agent_replies_skip_share", "model_no")).toMatchObject({ value: 1 / 4, n: 4 });
+    expect(get("agent_reply_bubbles_share", "1")).toMatchObject({ value: 1 / 8, n: 8 });
+    expect(get("agent_reply_bubbles_share", "2")).toMatchObject({ value: 6 / 8, n: 8 });
+    expect(get("agent_reply_bubbles_share", "3")).toMatchObject({ value: 1 / 8, n: 8 });
+  });
+});
+
 describe("detectRepliesLoop", () => {
   it("fires when chips make chats longer without more offline steps", () => {
     const chats = [

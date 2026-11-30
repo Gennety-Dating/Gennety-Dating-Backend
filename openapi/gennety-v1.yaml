@@ -5056,9 +5056,9 @@ paths:
       description: |
         The chips under an agent reply (decision 2026-11-19,
         `docs/product/domains/suggested-replies.md`). Asked once after a
-        turn answered with `repliesPending: true`. Waits up to 3 seconds
+        turn answered with `repliesPending: true`. Waits up to 5 seconds
         for chips still being made, then answers. An empty list means no
-        chips — the normal answer most of the time. Chips exist only on the
+        chips (since 2026-11-30 most replies have them). Chips exist only on the
         newest agent reply of a chat and only until the person writes: for
         any older row, or after the person's next message, the list is
         empty.

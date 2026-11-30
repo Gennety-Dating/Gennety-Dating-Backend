@@ -11,6 +11,34 @@ Demo-only catch-up: [2026-10-29-demo.md](./2026-10-29-demo.md). Current main is 
 
 ---
 
+## **PENDING** — human voice: a hello is a hello, chips are the norm, one bubble rhythm on both surfaces (2026-11-30)
+
+Decision: `docs/architecture/decisions/2026-11-30-agent-bubbles.md` → «Human voice». Founder approval: chat 2026-11-28 («Да, всё»). Production deploy NOT approved yet — land on `main` only.
+Files: `packages/shared/src/agent-concept.ts` (rules 6–9, night clock line), `packages/shared/src/agent-greeting.ts` (new: `isGreetingTurn`, `SIGNOFF_PHRASES`, `hasSignoff`), `packages/shared/src/reply-rhythm.ts` (new: `REPLY_RHYTHM`), `packages/shared/src/suggested-replies.ts` (exit night-only, ignored pause, 4 s / 5 s, `maxClarify`), `packages/shared/src/types.ts` (`agentRepliesSinceShown`), `apps/bot/src/services/prompt-builder.ts` (persona: «Human voice» + 1/2/3 rhythm; baseline fixture re-recorded), `apps/bot/src/services/chat-agent.ts` (`CHAT_ADDENDUM`, `finishReply` → `shapeReply`), `apps/bot/src/services/menu-agent.ts` (`shapeReply` before storing; `splitReplyIntoBubbles` → `rebubble`), `apps/bot/src/handlers/menu/router.ts` (0.6–1.5 s pauses, last bubble waits ≤ 2.5 s for chips), `apps/bot/src/services/reply-bubbles.ts` (`shapeReply`, `dropSignoff`, `mergeShortReply`, URL guard), `apps/bot/src/services/suggested-replies.ts` (prompt, gate, set shape, `skip`), `apps/bot/src/services/pulse/*` (two metrics), `openapi/gennety-v1.yaml` (wait 3 → 5 s, prose only), `apps/bot/evals/chat-agent.eval.ts` (five scenes).
+No schema, no migration, no new env, no dependency. Prompt cache: the persona and concept text change once, so the first calls after the restart re-read the fixed prompt at full price.
+Demo mode: identical (same rules, same post-processor, chips more frequent, night exit by the visitor's clock).
+iOS: no contract change. `GET /v1/chat/messages/{id}/replies` may now hold up to 5 s (was 3) — fine unless the client's own request timeout for it is shorter (not checked: the iOS repo was not reachable). Replies without chips now carry a `suggested_replies` attachment with empty `items` and `skip`; the API never serialises it.
+
+Before deploy (needs a model key):
+
+```bash
+pnpm --filter @gennety/bot eval:chat
+cd apps/bot && pnpm exec tsx scripts/bubbles-eval.ts --out=tmp/bubbles.json
+```
+
+After deploy:
+
+```bash
+pm2 logs gennety-bot --lines 500 --nostream | grep "\[bubbles\]"            # count=1/2/3 mix, greeting_signoff_dropped
+pm2 logs gennety-bot --lines 500 --nostream | grep "\[replies\]"            # shown=… vs skip reason=…
+```
+
+Live check: «привет» in Telegram and in the app (day and after midnight) — no goodbye, one thread and a question; «я спать» — one line, no chips; a dating question — two bubbles with chips; Pulse «Почему без подсказок» and «Пузыри в ответе» fill from the next rollup.
+
+**Rollback:** revert the commit, sync, restart. `AGENT_CONCEPT_ENABLED=false` removes only the concept block, not the persona or the post-processor.
+
+---
+
 ## **Deployed 2026-11-30 (was PENDING; production file-scoped `834423f9`, see [2026-11-30-agent-bubbles.md](./2026-11-30-agent-bubbles.md))** — the app chat agent texts in a few short bubbles (2026-11-30)
 
 Decision: `docs/architecture/decisions/2026-11-30-agent-bubbles.md`.

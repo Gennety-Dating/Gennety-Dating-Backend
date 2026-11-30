@@ -14,6 +14,32 @@ agent's bubble; and reminders are approved as their own feature, after which a
 `remind` step joins the catalogue (Phase 3 point 2, the iOS look, is
 superseded by this).
 
+**Revision 2026-11-30** (founder test 2026-11-28, approved «Да, всё»; decision
+`docs/architecture/decisions/2026-11-30-agent-bubbles.md`). Chips are now
+the norm, not the exception, and the exit is night-only. Where this revision
+and the older text below differ, the revision wins; the changed points are
+marked «(2026-11-30)» in place.
+
+1. Chips show on most replies, target 60–70 %. None only when the person is
+   upset or sharing something personal (`quiet`), on any safety sign, when the
+   person is leaving, or when a card already carries the next step.
+2. `clarify` is a continuation in the person's voice that moves towards
+   action — «Помоги написать ему», «А что надеть?», «Почему так?» — up to two
+   per set. Empty hooks («расскажи ещё», «что ещё?») stay forbidden by the
+   same phrase list and `chipTextForbidden`.
+3. The exit «На сегодня всё» is no longer part of the normal set. It is added
+   only after 01:00 local time and only in a chat that has run 30 minutes or
+   more, and it goes last.
+4. Two ignored sets in a row pause chips for the next two agent replies, then
+   chips come back; a third ignored set pauses them again. Chips are never off
+   for the rest of a chat because of ignoring.
+5. The chips call has a 4 second cap; `GET …/replies` waits up to 5 seconds.
+   In Telegram the last bubble waits for the chips at most 2.5 seconds beyond
+   the typing pauses, then goes out without them.
+6. Every app reply without chips stores why (`skip` on the
+   `suggested_replies` attachment, items empty), and Pulse reports it as
+   `agent_replies_skip_share{reason}`. Telegram logs the same reasons.
+
 ## Why
 
 Suggested replies are short options shown under the agent's latest message.
@@ -37,9 +63,10 @@ measured in steps taken offline, not in minutes spent in the chat.
 
 ## Principles
 
-1. **Not under every message.** Most agent replies carry no chips. The target
-   is roughly one reply in three, and a chat where the person is talking
-   freely should see almost none.
+1. **Under most messages (2026-11-30).** Most agent replies carry chips —
+   target 60–70 % — because a tap saves typing and keeps the person moving
+   towards a date. The exceptions are the quiet, safety, leaving and card
+   cases. (Until 2026-11-30: roughly one reply in three.)
 2. **Never words the person did not think.** A chip is the person's voice.
    It may offer neutral options that cover the space («скорее спокойно»,
    «скорее шумно», «пока не знаю»). It never offers a feeling, a confession, a
@@ -47,9 +74,10 @@ measured in steps taken offline, not in minutes spent in the chat.
 3. **No loop.** No «ещё?», no «расскажи ещё», no «а что дальше?», no teaser,
    no cliffhanger, no upsell. A chip never opens a new topic the person did
    not raise.
-4. **The exit is always honest.** «На сегодня всё» closes the chat with one
-   warm line and nothing else: no question, no «но перед уходом…», no new
-   chips.
+4. **The exit is always honest — and rare (2026-11-30).** «На сегодня всё»
+   shows only deep at night in a long chat. When tapped it closes the chat
+   with one warm line and nothing else: no question, no «но перед уходом…», no
+   new chips. By day the person leaves the way people do — by saying so.
 5. **Quiet when it matters.** No chips in a crisis, in the safety register, when
    the person is upset, or when a decision is the person's own to word.
 6. **Only real steps.** A step chip names something the agent can actually do
@@ -70,8 +98,9 @@ measured in steps taken offline, not in minutes spent in the chat.
 1. **The four kinds.** Each chip has a kind. A set is one of two shapes,
    never a mix, so it never reads as a menu of what else the agent can do.
    - Two or three `answer` options to one question.
-   - At most one `step` and at most one `clarify`.
-   - Either shape may add the `close` exit (point 3).
+   - At most one `step` and up to two `clarify` (2026-11-30), three chips at
+     most.
+   - Either shape may add the `close` exit, deep at night only (point 3).
    - `answer` — a short answer to the question the agent's reply just asked.
      Two or three options that together cover the honest range, one of which
      is usually «not sure» or «other». Shown only when the reply ends in a
@@ -84,9 +113,10 @@ measured in steps taken offline, not in minutes spent in the chat.
      (`record_date_feedback`, only after a date). The chip text is what the
      person would say to ask for it; the tool still runs only through the
      ordinary turn.
-   - `clarify` — the person asks the agent to unpack what it just said: «Как
-     это сказать?», «Почему так?». At most one, and only when the reply gave
-     advice the person may want to act on.
+   - `clarify` — what the person would naturally say next to act on the
+     reply (2026-11-30): ask for help doing it, ask how or why, ask for the
+     concrete piece — «Помоги написать ему», «А что надеть?», «Почему так?».
+     Up to two, each moving towards action; never an empty «расскажи ещё».
    - `close` — «На сегодня всё». Its text is code-owned i18n, not model output.
 2. **When chips are shown.** Code decides first, the model second.
    - Code never asks for chips when any of these holds:
@@ -105,19 +135,21 @@ measured in steps taken offline, not in minutes spent in the chat.
        verdict): the reply is one warm line and nothing comes after it, not even
        the exit;
      - the person tapped `close` and has not written since;
-     - chips were shown and ignored on the last two replies in a row (the person
-       types instead — they do not need us).
-   - The model then decides whether the reply deserves chips at all and may
-     return none. It is told to return none when the person is sharing
-     something emotional, when the reply is a statement that needs no answer,
-     and when it is unsure.
-3. **The exit appears more as the chat gets longer.** `close` is not shown on a
-   short chat. It is added to the set once the chat has 12 turns or has run
-   for 30 minutes. Between 23:00 and 05:00 local time it is the first chip,
-   and the set is cut to the exit plus at most one step, with no `clarify`:
-   at night the agent is never the reason someone stays up.
-   When code wants the exit but the model returned nothing, the exit is shown
-   alone.
+     - chips were shown and ignored on the last two sets in a row and fewer
+       than two agent replies have gone by since (2026-11-30: a pause, not an
+       off switch — after two replies chips come back).
+   - The model then writes chips by default (2026-11-30). It returns none only
+     when the reply truly closes the moment, when nothing it could write
+     passes the rules, and `quiet` when the person is upset or sharing
+     something personal.
+3. **The exit is night-only (2026-11-30).** `close` is added only between
+   01:00 and 05:00 local time, and only in a chat that has run 30 minutes or
+   more; it goes last. From 23:00 to 05:00 the set is cut to two chips, the
+   exit included when it is due, and the model is told to offer only what
+   helps finish tonight. When code wants the exit but the model returned
+   nothing, the exit is shown alone. (Until 2026-11-30 the exit joined every
+   chat of 12 turns or 30 minutes and led the set from 23:00 — the founder
+   read it as the bot asking him to leave.)
 4. **What never appears.** A chip is dropped by code (a fixed per-language
    phrase list plus a length and shape check) and the whole set is dropped by
    the model's own `safety` verdict when it is any of these.
@@ -162,7 +194,8 @@ measured in steps taken offline, not in minutes spent in the chat.
      "chips": [ { "kind": "answer" | "step" | "clarify", "text": string,
      "tool"?: string } ] }`, at most 3 chips, about 60–120 output tokens.
    - Model: `MODELS.fast` (today GPT-6 Luna, the same model as the agent), with
-     `reasoning_effort: none`, a 2.5 second timeout and no retry. Any failure,
+     `reasoning_effort: none`, a 4 second timeout (2026-11-30; was 2.5) and no
+     retry. Any failure,
      timeout or schema error means no chips. The feature fails closed.
    - Cost: the main turn already sends the persona, the stances and up to 30
      rows of history, several thousand tokens. The extra call is roughly a
@@ -197,10 +230,13 @@ measured in steps taken offline, not in minutes spent in the chat.
      `repliesPending: true` when a chips call was started for this reply.
    - `GET /v1/chat/messages/{id}/replies` returns `{ "replies": [ { "id",
      "kind", "text" } ] }` for the caller's own newest assistant row, waiting
-     up to 3 seconds for a call still in flight. An empty list means no chips.
+     up to 5 seconds (2026-11-30; was 3) for a call still in flight. An empty
+     list means no chips.
    - The chips are stored on the assistant row in `messages.attachment` as
      kind `suggested_replies` — no schema change, since a reply with a card
-     never gets chips. `/v1/chat/history` returns them only on the newest row
+     never gets chips. A reply without chips stores the same kind with empty
+     `items` and a `skip` reason (2026-11-30), for Pulse only; the API never
+     returns it. `/v1/chat/history` returns them only on the newest row
      of the chat, and only until the person writes.
    - A tap sends an ordinary turn with the chip's text and a new optional
      `suggestion: { messageId, id }`. The server trusts it only when it
@@ -226,7 +262,7 @@ measured in steps taken offline, not in minutes spent in the chat.
    exist after onboarding. The chips call runs during the typing pauses
    between bubbles; when it is not done by the last bubble, that reply goes
    out without chips — a reply keyboard cannot be added to a message already
-   sent.
+   sent. The last bubble waits for the chips at most 2.5 seconds (2026-11-30).
 4. **Mini App.** The Mini App has no chat with the agent today: for a Telegram
    person the bot chat is that chat. Nothing is built there. If an agent chat
    ever comes to the Mini App, it uses the same API.
@@ -239,13 +275,16 @@ measured in steps taken offline, not in minutes spent in the chat.
    so there are no new client events and no analytics consent question.
 2. The metrics, added to `metrics-catalog.ts`.
    - `agent_replies_shown_share` — share of agent replies that carried chips.
-     Expected 20–40%. Above 50% means the gates are too loose.
+     Target 60–70 % since 2026-11-30 (was 20–40 %).
+   - `agent_replies_skip_share{reason}` (2026-11-30) — share of agent replies
+     without chips, per reason: `quiet`, `safety`, `leaving`, `ignored`,
+     `model_no`, `model_none` (timeout or a broken answer), `filtered`.
    - `agent_replies_tap_rate{kind}` — taps per shown set, per kind.
    - `agent_replies_offline_step_7d` — the north star: share of tapped `step`
      chips followed within seven days by a real step (calendar slots sent, a
      date confirmed, a venue agreed, an event saved, feedback «we met»).
    - `agent_replies_exit_share` — share of chats that ended with the `close`
-     tap. Growth is good.
+     tap. Small since 2026-11-30: the exit is night-only.
    - `agent_chat_turns_p50{replies}` — median turns per chat, with and without
      chips. A guard, not a goal.
 3. A detector, `replies_loop`, writes an insight when chats with chips are more
@@ -264,6 +303,8 @@ measured in steps taken offline, not in minutes spent in the chat.
 2. **Demo mode.** The demo bot behaves the same as production: the visitor
    talks to the real agent, and chips help show that the bot can be talked to,
    which the demo narration calls the capability most easily missed. The
+   2026-11-30 revision changes nothing demo-specific: chips are simply more
+   frequent there too, and the night exit follows the visitor's clock. The
    `close` tap answers the same way. Demo and synthetic accounts are excluded
    from the Pulse metrics by the existing filter. Nothing in the demo writes
    outside the chat.

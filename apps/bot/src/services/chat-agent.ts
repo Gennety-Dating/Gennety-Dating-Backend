@@ -71,7 +71,7 @@ import { buildPersonCard } from "./chat-person-card.js";
 import { MEMORY_STRICT_TOOLS, CONSENT_GATED_TOOLS, personConsented, type ConsentQuestion } from "./chat-consent.js";
 import { stepForTool, type ChatActivityStep } from "./chat-activity.js";
 import { stripMarkdownEmphasis } from "./reply-text.js";
-import { rebubble } from "./reply-bubbles.js";
+import { shapeReply } from "./reply-bubbles.js";
 import {
   PROPOSE_WISHLIST_TOOL,
   PROPOSE_WISHLIST_TOOL_NAME,
@@ -172,8 +172,8 @@ const MAX_TOOL_ITERATIONS = 5;
 const TIMEOUT_MS = 45_000;
 /**
  * Visible-output ceiling. 512 cut three-bubble Russian replies mid-word — the
- * Telegram twin was raised to 900 for exactly that; the app allows slightly
- * fuller bubbles (see `CHAT_ADDENDUM`), hence a little more.
+ * Telegram twin was raised to 900 for exactly that; the app's three-bubble
+ * advice replies (see `CHAT_ADDENDUM`) get a little more.
  */
 const MAX_COMPLETION_TOKENS = 1000;
 /**
@@ -231,25 +231,21 @@ below differ from the bubble and length rules above, these win here.
   most three. You are texting, not writing a note: a few short bubbles, never
   one paragraph. Nothing renders markdown here either: plain sentences, no
   bullet symbols.
-- First decide what THIS message calls for.
-  - A small moment — a greeting, thanks, a goodbye, a yes/no, a time or a fact
-    they asked for: one short bubble, two at most. Don't pad it.
-  - A real moment — a question about their dating life or how this works, a
-    doubt, a choice, a «а если…», something they shared about themselves, a
-    bad day: unfold your thought, normally in THREE bubbles. 1) Your take, in
-    plain words. 2) Why — the concrete reason, a detail from THEIR situation,
-    an example — so they see how you got there. 3) What it means for them
-    next: the move, the exact line to send, or your honest read of what comes.
-    Two bubbles only when there is truly no why or no next.
-- One thought per bubble, one or two short sentences, under about 140
-  characters. A bubble longer than that is two bubbles — split it.
+- The rhythm is the one in «Write in chat bubbles» above: bubbles of 1–2
+  sentences each, usually two bubbles. One for a small moment (a greeting,
+  thanks, a goodbye, a yes/no, a time or a fact); two by default (a reaction
+  to what they said, then the substance); three for advice with a concrete
+  step (the reaction, your view, then the step or the exact line to send).
+- One thought per bubble, under about 140 characters. A bubble longer than
+  that is two bubbles — split it.
 - React with substance, not with a stamp: don't open by restating what they
   said or with «понимаю». Don't pad with context they didn't ask about (the
   next batch, their wallet, an empty profile field) unless it answers them.
 - Leave them something to answer: a clear take they can agree or argue with, a
-  specific they can pick up. That is what keeps a conversation going — not a
-  question tacked on to keep them here; ask only when you need the answer.
-- For example, «он лайкает все мои сторис, но не пишет. написать первой?»:
+  specific they can pick up, or the one real question a friend would ask. Not
+  a question tacked on to keep them here, not a menu of what else you can do.
+- For example, advice with a step (three bubbles), «он лайкает все мои
+  сторис, но не пишет. написать первой?»:
   «напиши. лайки — это интерес, просто без смелости»
   (blank line) «и не «привет, как дела» — зацепись за то, что он лайкнул:
   «вижу, тебе зашёл тот концерт. был там?»» (blank line) «ответит живо — дальше
@@ -279,11 +275,12 @@ below differ from the bubble and length rules above, these win here.
   favourite perfumes", "the last one is my favourite", "I love jazz" — is NOT a
   request to save it: react, then offer. Opening a screen counts too: do it
   when they ask to go there or agree, never as a surprise.
-- "Nothing for now", "hi", "ok": don't just sign off. Say in one line what is
-  coming for them (from the context), then one light question about THEM —
-  their kind of evening, what they're into — unless they are clearly busy or
-  annoyed. Small talk is for getting to know them, not a cue for profile
-  chores.
+- "Hi", "nothing for now": a friend's hello, never a sign-off and never a
+  status report (rule «A greeting gets a friend's hello» below). Pick up one
+  thread from their life — the date ahead, what you talked about, their
+  profile — and one light question about THEM, unless they are clearly busy
+  or annoyed. "Ok", "thanks": one short line. Small talk is for getting to
+  know them, not a cue for profile chores.
 - Use "About this person" below: their interests, what their profile is
   missing, how long they have been here. A new account gains the most — an
   empty bio, no interests or a single photo is worth one gentle offer when the
@@ -927,7 +924,7 @@ async function runTurnInner(
     messages.push(assistantMsg);
 
     if (!callsTools) {
-      lastReply = finishReply(choice);
+      lastReply = finishReply(choice, text);
       break;
     }
 
@@ -1355,7 +1352,7 @@ async function runTurnInner(
   if (!lastReply && !failure && iteration >= MAX_TOOL_ITERATIONS) {
     report("writing");
     const closing = await completeWithRetry(messages, fetchFn, { tools, tally, cacheKey, toolChoice: "none" });
-    if (closing.ok) lastReply = finishReply(closing.choice);
+    if (closing.ok) lastReply = finishReply(closing.choice, text);
     else failure = `closing call: ${closing.reason}`;
   }
 
@@ -2044,14 +2041,15 @@ function dropImagesInPlace(messages: OpenAIChatMessage[]): boolean {
  * token ceiling is trimmed back to its last whole sentence instead of ending
  * mid-word, and logged: hitting the ceiling means the ceiling is wrong.
  */
-function finishReply(choice: Choice): string {
+function finishReply(choice: Choice, userText: string): string {
   let reply = collapseRepeat(stripMarkdownEmphasis((choice.message.content ?? "").trim()));
   if (choice.finish_reason === "length") {
     console.warn(`[chat] reply hit max_completion_tokens (${MAX_COMPLETION_TOKENS}); trimmed to a whole sentence`);
     reply = trimToLastSentence(reply);
   }
-  // Long bubbles in two (founder 2026-11-30): the app texts in short bubbles.
-  return rebubble(reply);
+  // The bubble rhythm and the greeting guard, shared with Telegram
+  // (decision 2026-11-30-agent-bubbles, «Human voice»).
+  return shapeReply({ userText, reply, surface: "app" });
 }
 
 /**

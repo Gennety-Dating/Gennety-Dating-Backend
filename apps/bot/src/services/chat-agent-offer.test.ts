@@ -149,6 +149,15 @@ describe("which turns get offer_change", () => {
     expect(withCard).toContain("Offer it ONLY through `offer_change`");
   });
 
+  it("the app's bubble rhythm matches the persona's, and «hi» is a hello, not a sign-off (2026-11-30)", () => {
+    const addendum = chatAddendum(false);
+    expect(addendum).toMatch(/1–2\s+sentences each, usually two bubbles/);
+    expect(addendum).toContain("«Write in chat bubbles» above");
+    expect(addendum).not.toMatch(/up to three sentences/);
+    expect(addendum).not.toMatch(/normally in THREE/);
+    expect(addendum).toMatch(/never a sign-off and never a\s+status report/);
+  });
+
   it("both cards: the wishlist note says wishlist things stay on the wishlist card", async () => {
     await runChatTurn({ userId: USER, text: "привет", imageUrls: [], chatCards: new Set(["wishlist", "offer"]) }, { fetchFn, consent });
     expect(toolNames()).toEqual(expect.arrayContaining(["offer_change", "propose_wishlist_items"]));

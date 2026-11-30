@@ -22,6 +22,8 @@ export interface ReplyChatRow {
   userTurns: number;
   assistantRows: number;
   sets: SuggestedRepliesAttachment[];
+  /** Agent replies of this chat by bubble count as the app cuts them: [one, two, three or more]. */
+  bubbles?: [number, number, number];
 }
 
 /** A step offline by the person: a yes to a pair, a date that happened, an idea saved. */
@@ -34,15 +36,31 @@ const OFFLINE_EVENTS = ["ACCEPTED", "DATE_COMPLETED"] as const;
 
 export async function loadReplyChats(from: Date, to: Date, excluded: ReadonlySet<string>): Promise<ReplyChatRow[]> {
   const rows = await prisma.$queryRaw<
-    Array<{ session_id: string; user_id: string; started_at: Date; user_turns: bigint; assistant_rows: bigint; sets: unknown[] | null }>
+    Array<{
+      session_id: string;
+      user_id: string;
+      started_at: Date;
+      user_turns: bigint;
+      assistant_rows: bigint;
+      sets: unknown[] | null;
+      b1: bigint;
+      b2: bigint;
+      b3: bigint;
+    }>
   >(Prisma.sql`
-    SELECT m.session_id, m.user_id, min(m.created_at) AS started_at,
-           count(*) FILTER (WHERE m.role = 'user') AS user_turns,
-           count(*) FILTER (WHERE m.role = 'assistant') AS assistant_rows,
-           jsonb_agg(m.attachment) FILTER (WHERE m.attachment->>'kind' = 'suggested_replies') AS sets
-    FROM messages m
-    WHERE m.session_id IS NOT NULL AND m.created_at >= ${from} AND m.created_at < ${to}
-    GROUP BY m.session_id, m.user_id
+    SELECT s.session_id, s.user_id, min(s.created_at) AS started_at,
+           count(*) FILTER (WHERE s.role = 'user') AS user_turns,
+           count(*) FILTER (WHERE s.role = 'assistant') AS assistant_rows,
+           jsonb_agg(s.attachment) FILTER (WHERE s.attachment->>'kind' = 'suggested_replies') AS sets,
+           count(*) FILTER (WHERE s.role = 'assistant' AND s.bubbles = 1) AS b1,
+           count(*) FILTER (WHERE s.role = 'assistant' AND s.bubbles = 2) AS b2,
+           count(*) FILTER (WHERE s.role = 'assistant' AND s.bubbles >= 3) AS b3
+    FROM (
+      SELECT m.*, cardinality(array_remove(regexp_split_to_array(btrim(m.content), E'\\n[ \\t]*\\n'), '')) AS bubbles
+      FROM messages m
+      WHERE m.session_id IS NOT NULL AND m.created_at >= ${from} AND m.created_at < ${to}
+    ) s
+    GROUP BY s.session_id, s.user_id
   `);
   return rows
     .filter((r) => !excluded.has(r.user_id))
@@ -53,6 +71,7 @@ export async function loadReplyChats(from: Date, to: Date, excluded: ReadonlySet
       userTurns: Number(r.user_turns),
       assistantRows: Number(r.assistant_rows),
       sets: (r.sets ?? []).map(readSuggestedReplies).filter((s): s is SuggestedRepliesAttachment => s !== null),
+      bubbles: [Number(r.b1), Number(r.b2), Number(r.b3)] as [number, number, number],
     }));
 }
 
@@ -130,6 +149,8 @@ export function computeReplyRows(input: RepliesRollupInput): MetricRow[] {
   const exits = new Map<string, { chats: number; closed: number }>();
   const turns = new Map<string, number[]>();
   const chatSteps = new Map<string, { chats: number; offline: number }>();
+  const skips = new Map<string, number>();
+  const bubbleRows = new Map<string, [number, number, number]>();
 
   for (const chat of input.chats) {
     const arm = armOf(chat.userId, input);
@@ -144,7 +165,17 @@ export function computeReplyRows(input: RepliesRollupInput): MetricRow[] {
     if (stepWithin(stepsBy, chat.userId, chat.startedAt)) cs.offline++;
     chatSteps.set(armKey, cs);
 
+    // The bubble mix is the agent's, not the chips': both arms count.
+    if (chat.bubbles) {
+      const b = bubbleRows.get(day) ?? [0, 0, 0];
+      for (let i = 0; i < 3; i++) b[i] += chat.bubbles[i]!;
+      bubbleRows.set(day, b);
+    }
+
     if (arm !== "chips") continue;
+    for (const set of chat.sets) {
+      if (set.items.length === 0 && set.skip) skips.set(`${day}|${set.skip}`, (skips.get(`${day}|${set.skip}`) ?? 0) + 1);
+    }
     const withChips = chat.sets.filter((s) => s.items.length > 0);
     const sh = shown.get(day) ?? { sets: 0, rows: 0 };
     sh.sets += withChips.length;
@@ -177,6 +208,19 @@ export function computeReplyRows(input: RepliesRollupInput): MetricRow[] {
   const rows: MetricRow[] = [];
   for (const [day, v] of shown) {
     if (v.rows > 0) rows.push({ day, metric: "agent_replies_shown_share", dim: "", value: v.sets / v.rows, n: v.rows });
+  }
+  // Why replies went without chips: share of all agent replies, per reason.
+  for (const [key, n] of skips) {
+    const [day, reason] = key.split("|") as [string, string];
+    const rowsOfDay = shown.get(day)?.rows ?? 0;
+    if (rowsOfDay > 0) rows.push({ day, metric: "agent_replies_skip_share", dim: reason, value: n / rowsOfDay, n: rowsOfDay });
+  }
+  for (const [day, b] of bubbleRows) {
+    const total = b[0] + b[1] + b[2];
+    if (total === 0) continue;
+    b.forEach((count, i) => {
+      rows.push({ day, metric: "agent_reply_bubbles_share", dim: String(i + 1), value: count / total, n: total });
+    });
   }
   for (const [key, n] of kindShown) {
     const [day, kind] = key.split("|") as [string, string];

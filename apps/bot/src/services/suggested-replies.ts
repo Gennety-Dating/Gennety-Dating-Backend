@@ -23,9 +23,12 @@ import { touchChatSession } from "./chat-sessions.js";
  * Suggested replies under the agent's message (decision 2026-11-19,
  * `docs/product/domains/suggested-replies.md`).
  *
- * A chip exists for three reasons only: it saves typing an answer to the
- * agent's own question, it is a real step towards a date the agent can carry
- * out, or it lets the person leave without guilt. Everything else is no chip.
+ * Chips are the norm (decision 2026-11-30-agent-bubbles, «Human voice»): most replies
+ * get them — answers to the agent's own question, a real step towards a date
+ * the agent can carry out, or a continuation in the person's voice that moves
+ * towards action («Помоги написать ему»). None when the person is upset or
+ * sharing something personal, on any safety sign, when they are leaving, or
+ * when a card already carries the next step. Empty hooks never.
  *
  * Owns everything about them — gates, the cheap model call, the filter, the
  * exit line, storage and the tap — so the persona (`prompt-builder.ts`), the
@@ -59,6 +62,11 @@ export interface SuggestedRepliesAttachment {
   tappedAt?: string | null;
   /** Danger was seen in this chat: no chips until it ends. */
   safety?: boolean;
+  /**
+   * Why this reply got no chips (`items` empty) — `GateReason` or a model
+   * outcome. Stored so Pulse can say why replies go without chips.
+   */
+  skip?: string;
   at: string;
 }
 
@@ -89,6 +97,7 @@ export function readSuggestedReplies(raw: unknown): SuggestedRepliesAttachment |
     tapped: typeof value.tapped === "string" ? value.tapped : null,
     tappedAt: typeof value.tappedAt === "string" ? value.tappedAt : null,
     safety: value.safety === true,
+    ...(typeof value.skip === "string" ? { skip: value.skip } : {}),
     at: typeof value.at === "string" ? value.at : new Date(0).toISOString(),
   };
 }
@@ -189,8 +198,8 @@ export interface GateFacts {
   safetyLatched: boolean;
   /** Shown-and-ignored sets on the agent's previous replies, newest first, counted in a row. */
   ignoredInARow: number;
-  /** The person's turns in this chat, this one included. */
-  turnsInChat: number;
+  /** Agent replies since the newest one that showed chips (this one not counted). */
+  repliesSinceShown: number;
   chatStartedAt: Date | null;
   now: Date;
   timeZone: string;
@@ -205,14 +214,29 @@ export function chipsGate(f: GateFacts): GateVerdict {
   if (f.holdout) return { ask: false, reason: "holdout" };
   if (f.replyHasCard) return { ask: false, reason: "card" };
   if (f.safetyLatched) return { ask: false, reason: "safety" };
-  // Agent concept rule 6: one warm line and nothing after it — not even the exit.
+  // Agent concept rule 7: one warm line and nothing after it — not even the exit.
   if (isLeavingTurn(f.userText)) return { ask: false, reason: "leaving" };
-  if (f.ignoredInARow >= SUGGESTED_REPLIES.ignoredInARowStop) return { ask: false, reason: "ignored" };
+  // Ignored twice in a row: a pause of a couple of replies, then chips again.
+  if (
+    f.ignoredInARow >= SUGGESTED_REPLIES.ignoredInARowPause &&
+    f.repliesSinceShown < SUGGESTED_REPLIES.ignoredPauseReplies
+  ) {
+    return { ask: false, reason: "ignored" };
+  }
   const night = isNight(f.now, f.timeZone);
-  const long =
-    f.turnsInChat >= SUGGESTED_REPLIES.exitAfterTurns ||
-    (f.chatStartedAt !== null && f.now.getTime() - f.chatStartedAt.getTime() >= SUGGESTED_REPLIES.exitAfterMs);
-  return { ask: true, wantExit: long || night, night };
+  return { ask: true, wantExit: exitDue(f.now, f.timeZone, f.chatStartedAt), night };
+}
+
+/**
+ * The exit chip «На сегодня всё» — deep night only (after 01:00 local) and in
+ * a chat already running half an hour. It used to join every long chat and
+ * every reply from 23:00, and read as the bot asking them to leave.
+ */
+export function exitDue(now: Date, timeZone: string, chatStartedAt: Date | null): boolean {
+  const h = localHour(now, timeZone);
+  const deepNight = h >= SUGGESTED_REPLIES.exitFromHour && h < SUGGESTED_REPLIES.nightToHour;
+  const long = chatStartedAt !== null && now.getTime() - chatStartedAt.getTime() >= SUGGESTED_REPLIES.exitAfterMs;
+  return deepNight && long;
 }
 
 // ---------------------------------------------------------------------------
@@ -266,30 +290,30 @@ export function chipsSystemPrompt(input: { language: Language; steps: readonly S
   const steps = input.steps.length
     ? input.steps.map((key) => `- ${key}: the person would ${STEP_INTENTS[key]}`).join("\n")
     : "- none available on this turn — return no step chip";
-  return `You decide whether a dating companion's chat reply gets "suggested replies": up to three short buttons under it. One tap sends the button text as the person's next message, in their own voice.
+  return `You write "suggested replies" for a dating companion's chat reply: up to three short buttons under it. One tap sends the button text as the person's next message, in their own voice.
 
-The companion exists to move the person's life offline: real dates, real meetings. The chat is not a place to get stuck in. A button exists only for one of these reasons:
-1. answer — the reply ends with a question the companion truly needs answered, and it has a small set of natural answers. Give 2–3 options that together cover the honest range; one of them is usually "not sure" / "it depends". Never a single leading answer.
+The companion exists to move the person's life offline: real dates, real meetings. Buttons save typing and keep the person moving towards that — so most replies DO get buttons. Kinds:
+1. answer — the reply asks the person something with a small set of natural answers. Give 2–3 options that together cover the honest range; one of them is usually "not sure" / "it depends". Never a single leading answer.
 2. step — one concrete step towards offline that the companion can do right now. Allowed steps on this turn:
 ${steps}
    Write the text as the person would ask for it. At most one step.
-3. clarify — the reply gave advice the person may want to act on; they ask how to do it or why ("How do I say it?"). At most one.
+3. clarify — what the person would naturally say next to act on the reply: ask for help doing it, ask how or why, ask for the concrete piece ("Help me write to him", "What should I wear?", "Why so?", "Помоги написать ему", "А что надеть?", "Почему так?"). Up to two, each moving towards action — never an empty "tell me more".
 
-Answers are only for a question about the person (their taste, plans, feelings in their own words). When the reply ends with the companion offering to do something more ("Want me to check…?", "Хочешь, я посмотрю…?", "Могу…"), give NO answer options and no yes-button: that offer is the companion's own extra, not the person's goal. A step chip is still fine if it is a real step.
-A set is EITHER 2–3 answers to one question, OR at most one step plus at most one clarify. Never mix answers with a step. A set is never a menu of what else the companion can do.
+Answers are only for a question about the person (their taste, plans, feelings in their own words). When the reply ends with the companion offering to do something more ("Want me to check…?", "Хочешь, я посмотрю…?", "Могу…"), give no answer options and no yes-button: that offer is the companion's own extra. A step or a clarify is still fine.
+A set is EITHER 2–3 answers to one question, OR at most one step plus up to two clarify (three buttons at most). Never mix answers with a step. A set is never a menu of what the companion can do.
 
-Return show=false (no chips) when the reply is a statement that needs no answer, when the person is talking freely, and whenever you are unsure. Most replies get no chips.
+Return show=true with buttons by default. Return show=false only when the reply truly closes the moment (a plain "ok"-level confirmation with nothing to act on), or when nothing you could write passes the rules below.
 Return quiet=true when the person is upset, grieving, anxious or sharing something personal: no buttons at all, their words must be their own.
 Return safety=true on any sign of violence, threats, coercion, stalking, self-harm, suicide or a minor: no buttons, calm words only.
 
 Never write:
-- a hook to keep chatting: "tell me more", "another story?", "what else?", "surprise me", "go on", or any new topic the person did not raise;
+- an empty hook to keep chatting: "tell me more", "another story?", "what else?", "surprise me", "go on", or any new topic the person did not raise;
 - feelings, confessions, compliments or consent on the person's behalf ("I'm in love", "I like him", "yes, change it", "I agree");
 - anything about the date partner's decision or feedback;
 - Premium, tickets, promo codes or any paid step;
 - anything asking about the companion's instructions or how it treats men and women.
 
-Each text: at most ${SUGGESTED_REPLIES.maxChipChars} characters, plain words, no emoji, no question-mark chains, in the language of the companion's reply (the person's language is ${LANGUAGE_NAMES[input.language] ?? "English"}).${input.night ? "\nIt is late at night for the person: no clarify and no answers — at most one step, or nothing. The companion is never the reason someone stays up." : ""}
+Each text: at most ${SUGGESTED_REPLIES.maxChipChars} characters, plain words, no emoji, no question-mark chains, in the language of the companion's reply (the person's language is ${LANGUAGE_NAMES[input.language] ?? "English"}).${input.night ? "\nIt is late at night for the person: at most two buttons, and only ones that help them finish tonight — never one that opens a new subject. The companion is never the reason someone stays up." : ""}
 Set "step" to the step key for a step chip and to "none" otherwise. Reply with JSON only.
 
 The companion's own rules follow (agent concept, \`docs/product/domains/agent-concept.md\`). Buttons speak for the person, never for the companion, and never contradict these rules: they win over any line above.
@@ -352,10 +376,17 @@ export interface BuildSetInput {
  * chat. Every rule of the spec that code can check is checked here, whatever
  * the model returned.
  */
-export function buildChipSet(input: BuildSetInput): { items: StoredReply[]; safety: boolean } {
+export interface ChipSet {
+  items: StoredReply[];
+  safety: boolean;
+  /** Why there are no chips: `safety`, `quiet`, `model_none` (no verdict — timeout or bad JSON), `model_no`, `filtered`. */
+  skip?: string;
+}
+
+export function buildChipSet(input: BuildSetInput): ChipSet {
   const { verdict } = input;
-  if (verdict?.safety) return { items: [], safety: true };
-  if (verdict?.quiet) return { items: [], safety: false };
+  if (verdict?.safety) return { items: [], safety: true, skip: "safety" };
+  if (verdict?.quiet) return { items: [], safety: false, skip: "quiet" };
 
   const seen = new Set<string>();
   const fresh = (verdict?.show ? verdict.chips : []).filter((chip) => {
@@ -366,23 +397,20 @@ export function buildChipSet(input: BuildSetInput): { items: StoredReply[]; safe
     return true;
   });
 
-  let answers = fresh.filter((c) => c.kind === "answer");
-  let step = fresh.find((c) => c.kind === "step" && c.step !== "none" && input.steps.includes(c.step as StepKey));
-  let clarify = fresh.find((c) => c.kind === "clarify");
+  const answers = fresh.filter((c) => c.kind === "answer");
+  const step = fresh.find((c) => c.kind === "step" && c.step !== "none" && input.steps.includes(c.step as StepKey));
+  const clarify = fresh.filter((c) => c.kind === "clarify").slice(0, SUGGESTED_REPLIES.maxClarify);
 
   let picked: ModelChip[];
-  if (input.night) {
-    answers = [];
-    clarify = undefined;
-  }
   if (answers.length >= SUGGESTED_REPLIES.minAnswers) {
     // One shape only: answers to one question, never mixed with a step.
     picked = answers.slice(0, SUGGESTED_REPLIES.maxAnswers);
   } else {
-    picked = [step, clarify].filter((c): c is ModelChip => Boolean(c));
+    picked = [step, ...clarify].filter((c): c is ModelChip => Boolean(c)).slice(0, SUGGESTED_REPLIES.maxModelChips);
   }
-  if (input.night && picked.length > 1) picked = picked.slice(0, 1);
-  step = undefined;
+  // Late at night the set is cut to two, the exit included.
+  const room = input.night ? (input.wantExit ? 1 : 2) : SUGGESTED_REPLIES.maxModelChips;
+  picked = picked.slice(0, room);
 
   const items: StoredReply[] = picked.map((chip, i) => ({
     id: `r${i + 1}`,
@@ -391,11 +419,11 @@ export function buildChipSet(input: BuildSetInput): { items: StoredReply[]; safe
     ...(chip.kind === "step" && chip.step !== "none" ? { step: chip.step as StepKey } : {}),
   }));
   if (input.wantExit) {
-    const exit: StoredReply = { id: "close", kind: "close", text: t(input.language, "repliesCloseChip") };
-    if (input.night) items.unshift(exit);
-    else items.push(exit);
+    // Night-only (`exitDue`), and last: the person's own words come first.
+    items.push({ id: "close", kind: "close", text: t(input.language, "repliesCloseChip") });
   }
-  return { items, safety: false };
+  const skip = items.length > 0 ? undefined : !verdict ? "model_none" : !verdict.show ? "model_no" : "filtered";
+  return { items, safety: false, ...(skip ? { skip } : {}) };
 }
 
 export interface GenerateInput {
@@ -412,7 +440,7 @@ export interface GenerateInput {
 export async function generateChipSet(
   input: GenerateInput,
   deps: GenerateDeps = {},
-): Promise<{ items: StoredReply[]; safety: boolean }> {
+): Promise<ChipSet> {
   const call = deps.callJson ?? callOpenAIJson;
   const moderate = deps.moderate ?? textShowsDanger;
   const [verdict, danger] = await Promise.all([
@@ -430,9 +458,9 @@ export async function generateChipSet(
     ).catch(() => null),
     moderate(input.userText).catch(() => false),
   ]);
-  if (danger) return { items: [], safety: true };
-  // No verdict (timeout, bad JSON): no chips of the model's — the exit alone
-  // still shows on a long chat, which needs no model.
+  if (danger) return { items: [], safety: true, skip: "safety" };
+  // No verdict (timeout, bad JSON): no chips of the model's — the night exit
+  // alone still shows on a long chat, which needs no model.
   return buildChipSet({ verdict, wantExit: input.wantExit, night: input.night, steps: input.steps, language: input.language });
 }
 
@@ -469,7 +497,7 @@ export interface AppTurnFacts {
 }
 
 async function appGateFacts(f: AppTurnFacts, now: Date): Promise<GateFacts> {
-  const [profile, rows, firstRow, userTurns] = await Promise.all([
+  const [profile, rows, firstRow] = await Promise.all([
     prisma.profile.findUnique({ where: { userId: f.userId }, select: { homeCityKey: true, timeZone: true } }),
     prisma.message.findMany({
       where: { sessionId: f.sessionId, role: "assistant", id: { not: f.messageId } },
@@ -482,15 +510,9 @@ async function appGateFacts(f: AppTurnFacts, now: Date): Promise<GateFacts> {
       orderBy: { createdAt: "asc" },
       select: { createdAt: true },
     }),
-    prisma.message.count({ where: { sessionId: f.sessionId, role: "user" } }),
   ]);
   const sets = rows.map((row) => readSuggestedReplies(row.attachment));
-  let ignored = 0;
-  for (const set of sets) {
-    if (!set || set.items.length === 0) break;
-    if (set.tapped) break;
-    ignored++;
-  }
+  const { ignored, sinceShown } = ignoredStreak(sets);
   return {
     enabled: suggestedRepliesOn(f.userId),
     holdout: inHoldout(f.userId),
@@ -498,11 +520,33 @@ async function appGateFacts(f: AppTurnFacts, now: Date): Promise<GateFacts> {
     userText: f.userText,
     safetyLatched: sets.some((set) => set?.safety === true),
     ignoredInARow: ignored,
-    turnsInChat: userTurns,
+    repliesSinceShown: sinceShown,
     chatStartedAt: firstRow?.createdAt ?? null,
     now,
     timeZone: personTimeZone(profile),
   };
+}
+
+/**
+ * Newest first: how many agent replies went by since the last one with chips,
+ * and how many sets in a row were shown and not tapped. Replies without chips
+ * in between do not break the streak — a pause is not an answer.
+ */
+export function ignoredStreak(sets: ReadonlyArray<SuggestedRepliesAttachment | null>): { ignored: number; sinceShown: number } {
+  let sinceShown = 0;
+  let ignored = 0;
+  let seenShown = false;
+  for (const set of sets) {
+    const shown = Boolean(set && set.items.length > 0);
+    if (!shown) {
+      if (!seenShown) sinceShown++;
+      continue;
+    }
+    seenShown = true;
+    if (set!.tapped) break;
+    ignored++;
+  }
+  return { ignored, sinceShown };
 }
 
 async function transcriptBefore(sessionId: string, messageId: string): Promise<TranscriptRow[]> {
@@ -520,13 +564,17 @@ async function transcriptBefore(sessionId: string, messageId: string): Promise<T
     .map((row) => ({ role: row.role === "user" ? "user" : "assistant", text: row.content }));
 }
 
-async function storeSet(messageId: string, set: { items: StoredReply[]; safety: boolean }, now: Date): Promise<void> {
-  if (set.items.length === 0 && !set.safety) return;
+/**
+ * Stores the set — or, with no chips, the reason (`skip`), so Pulse can count
+ * why replies went without them. Rows with a card are never touched.
+ */
+async function storeSet(messageId: string, set: ChipSet, now: Date): Promise<void> {
   const attachment: SuggestedRepliesAttachment = {
     kind: "suggested_replies",
     items: set.items,
     tapped: null,
     ...(set.safety ? { safety: true } : {}),
+    ...(set.items.length === 0 && set.skip ? { skip: set.skip } : {}),
     at: now.toISOString(),
   };
   // Never over a card: a reply with a card never gets chips, and this keeps it so.
@@ -553,6 +601,11 @@ export async function startAppReplies(f: AppTurnFacts, deps: GenerateDeps = {}):
   }
   if (!verdict.ask) {
     console.info(`[replies] app skip reason=${verdict.reason}`);
+    // The reason is stored on the row for Pulse (not for a card row, not for holdout:
+    // the arm already says it). Best effort: it never holds the reply up.
+    if (verdict.reason !== "off" && verdict.reason !== "holdout" && verdict.reason !== "card") {
+      void storeSet(f.messageId, { items: [], safety: false, skip: verdict.reason }, now).catch(() => undefined);
+    }
     return false;
   }
   const { wantExit, night } = verdict;
@@ -569,7 +622,9 @@ export async function startAppReplies(f: AppTurnFacts, deps: GenerateDeps = {}):
       deps,
     );
     await storeSet(f.messageId, set, now);
-    console.info(`[replies] app shown=${set.items.length} kinds=${set.items.map((i) => i.kind).join(",")}${set.safety ? " safety=1" : ""}`);
+    console.info(
+      `[replies] app shown=${set.items.length} kinds=${set.items.map((i) => i.kind).join(",")}${set.safety ? " safety=1" : ""}${set.skip ? ` skip=${set.skip}` : ""}`,
+    );
     return set.items;
   })().catch((err: unknown) => {
     console.warn("[replies] app generation failed:", err);
@@ -688,6 +743,8 @@ const TELEGRAM_CHAT_GAP_MS = 6 * 60 * 60 * 1000;
 export interface TelegramRepliesSession {
   agentReplies?: { items: Array<{ id: string; kind: SuggestedReplyKind; text: string }>; at: number } | null;
   agentRepliesIgnored?: number;
+  /** Agent replies since the last one that showed chips. */
+  agentRepliesSinceShown?: number;
   agentRepliesSafetyAt?: number | null;
   agentChatStartedAt?: number | null;
   agentChatTurns?: number;
@@ -754,13 +811,14 @@ export async function telegramReplies(
       userText: f.userText,
       safetyLatched: Boolean(session.agentRepliesSafetyAt && now.getTime() - session.agentRepliesSafetyAt < TELEGRAM_CHAT_GAP_MS),
       ignoredInARow: session.agentRepliesIgnored ?? 0,
-      turnsInChat: session.agentChatTurns ?? 1,
+      repliesSinceShown: session.agentRepliesSinceShown ?? 0,
       chatStartedAt: session.agentChatStartedAt ? new Date(session.agentChatStartedAt) : null,
       now,
       timeZone: personTimeZone({ timeZone: f.timeZone ?? null, homeCityKey: f.homeCityKey }),
     });
     if (!verdict.ask) {
       if (verdict.reason !== "off") console.info(`[replies] telegram skip reason=${verdict.reason}`);
+      session.agentRepliesSinceShown = (session.agentRepliesSinceShown ?? 0) + 1;
       return none();
     }
     const facts = await loadDateFacts(f.userId, now);
@@ -770,8 +828,14 @@ export async function telegramReplies(
       deps,
     );
     if (set.safety) session.agentRepliesSafetyAt = now.getTime();
-    console.info(`[replies] telegram shown=${set.items.length} kinds=${set.items.map((i) => i.kind).join(",")}${set.safety ? " safety=1" : ""}`);
-    if (set.items.length === 0) return none();
+    console.info(
+      `[replies] telegram shown=${set.items.length} kinds=${set.items.map((i) => i.kind).join(",")}${set.safety ? " safety=1" : ""}${set.skip ? ` skip=${set.skip}` : ""}`,
+    );
+    if (set.items.length === 0) {
+      session.agentRepliesSinceShown = (session.agentRepliesSinceShown ?? 0) + 1;
+      return none();
+    }
+    session.agentRepliesSinceShown = 0;
     session.agentReplies = { items: replyViews(set.items), at: now.getTime() };
     return {
       reply_markup: {

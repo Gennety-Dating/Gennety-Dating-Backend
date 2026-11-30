@@ -7,6 +7,7 @@
 
 | Status | Date | Entry | In file |
 |---|---|---|---|
+| PENDING | 2026-11-30 | Human voice: concept rules (a hello is a hello, goodbye only when they leave), persona «Human voice» + 1/2/3 bubble rhythm, `shapeReply` on both surfaces (greeting guard, `rebubble` for Telegram too), Telegram pauses 0.6–1.5 s, chips the norm (night-only exit, ignored → 2-reply pause, 4 s / 5 s, `skip` reason), Pulse `agent_replies_skip_share` + `agent_reply_bubbles_share`; no migration, no env; deploy not approved | [pending.md](./pending.md) |
 | Deployed | 2026-11-30 | Production file-scoped `834423f9`: the app chat agent texts in a few short bubbles (take, why, next; `rebubble` splits a long bubble at a sentence break, at most three); Telegram unchanged; no migration, no env | [2026-11-30-agent-bubbles.md](./2026-11-30-agent-bubbles.md) |
 | Deployed | 2026-11-28 | Production `159b1068`: `search_web` spends about half the tokens (one look-up, low reasoning, word-set cache, 30 min «not found», same-turn repeat reused); production search 12.9k in, 6.3 s, `searches=1`, repeat from cache in 36 ms | [2026-11-28-chat-web-search-tokens](./2026-11-28-chat-web-search-tokens.md) |
 | Deployed | 2026-11-28 | Production full main `6f469192`: the app chat agent searches the web itself (`search_web`, `web` step, «Looking things up» rules, 8/day 2/turn); checked with one production search (MAKEUP Black Friday, 8.4 s, cited) | [2026-11-28-chat-web-search](./2026-11-28-chat-web-search.md) |

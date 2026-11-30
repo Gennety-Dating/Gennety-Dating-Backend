@@ -209,7 +209,7 @@ describe("buildSystemPrompt — language, account facts, self-check", () => {
   it("allows a third bubble for a real catch", async () => {
     mockUserFind.mockResolvedValue(baseUser);
     const prompt = await buildSystemPrompt(BigInt(1));
-    expect(prompt).toContain("THIRD bubble");
+    expect(prompt).toContain("THREE bubbles: advice with a concrete step");
     expect(prompt).toContain("Brevity is per bubble");
   });
 });
@@ -265,7 +265,8 @@ describe("buildSystemPrompt", () => {
 
     const prompt = await buildSystemPrompt(BigInt(12345));
 
-    expect(prompt).toMatch(/default to TWO/i);
+    expect(prompt).toMatch(/TWO bubbles, the default/);
+    expect(prompt).toMatch(/Human voice/);
     expect(prompt).toMatch(/BLANK line/);
     expect(prompt).not.toMatch(/Most replies are ONE bubble/i);
     // The opener must vary — a fixed "принял" every turn is the ✅ failure again.

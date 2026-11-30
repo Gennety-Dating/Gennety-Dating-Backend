@@ -16,12 +16,14 @@ import {
   chipsGate,
   closeLine,
   generateChipSet,
+  ignoredStreak,
   inHoldout,
   isNight,
   readSuggestedReplies,
   telegramTranscript,
   telegramTurnBegins,
   type GateFacts,
+  type SuggestedRepliesAttachment,
   type ModelVerdict,
 } from "./suggested-replies.js";
 
@@ -30,6 +32,8 @@ const KYIV = "Europe/Kyiv";
 const DAY = new Date("2026-11-19T12:00:00Z");
 // 23:40 in Kyiv.
 const NIGHT = new Date("2026-11-19T21:40:00Z");
+// 01:30 in Kyiv — deep night, when the exit may show.
+const DEEP_NIGHT = new Date("2026-11-19T23:30:00Z");
 
 function facts(over: Partial<GateFacts> = {}): GateFacts {
   return {
@@ -39,7 +43,7 @@ function facts(over: Partial<GateFacts> = {}): GateFacts {
     userText: "В субботу первое свидание, нервничаю",
     safetyLatched: false,
     ignoredInARow: 0,
-    turnsInChat: 2,
+    repliesSinceShown: 0,
     chatStartedAt: new Date(DAY.getTime() - 5 * 60 * 1000),
     now: DAY,
     timeZone: KYIV,
@@ -63,7 +67,7 @@ describe("chipsGate", () => {
     ["holdout", { holdout: true }],
     ["card", { replyHasCard: true }],
     ["safety", { safetyLatched: true }],
-    ["ignored", { ignoredInARow: 2 }],
+    ["ignored", { ignoredInARow: 2, repliesSinceShown: 0 }],
   ] as const)("never asks when %s", (reason, over) => {
     expect(chipsGate(facts(over))).toEqual({ ask: false, reason });
   });
@@ -71,18 +75,47 @@ describe("chipsGate", () => {
   it.each(["пока", "Спасибо!", "ок", "я спать", "Okay, thanks", "danke", "dzięki 🙏", "ok going to sleep, thanks", "ок, спасибо, я спать"])(
     "lets the person go on «%s» — not even the exit",
     (text) => {
-      expect(chipsGate(facts({ userText: text, turnsInChat: 20 }))).toEqual({ ask: false, reason: "leaving" });
+      expect(chipsGate(facts({ userText: text, chatStartedAt: new Date(DAY.getTime() - 60 * 60 * 1000) }))).toEqual({
+        ask: false,
+        reason: "leaving",
+      });
     },
   );
 
-  it("wants the exit after 12 turns or 30 minutes", () => {
-    expect(chipsGate(facts({ turnsInChat: 12 }))).toMatchObject({ ask: true, wantExit: true });
-    expect(chipsGate(facts({ chatStartedAt: new Date(DAY.getTime() - 31 * 60 * 1000) }))).toMatchObject({ wantExit: true });
+  it("never wants the exit by day, however long the chat", () => {
+    expect(chipsGate(facts({ chatStartedAt: new Date(DAY.getTime() - 3 * 60 * 60 * 1000) }))).toMatchObject({
+      ask: true,
+      wantExit: false,
+    });
   });
 
-  it("at night always wants the exit", () => {
-    expect(chipsGate(facts({ now: NIGHT }))).toEqual({ ask: true, wantExit: true, night: true });
+  it("wants the exit only after 01:00 in a chat of 30+ minutes", () => {
+    // 23:40, long chat: night (two chips) but no exit yet.
+    expect(chipsGate(facts({ now: NIGHT, chatStartedAt: new Date(NIGHT.getTime() - 60 * 60 * 1000) }))).toEqual({
+      ask: true,
+      wantExit: false,
+      night: true,
+    });
+    // 01:30, short chat: no exit — a «привет» at night is not a goodbye.
+    expect(chipsGate(facts({ now: DEEP_NIGHT, chatStartedAt: new Date(DEEP_NIGHT.getTime() - 5 * 60 * 1000) }))).toMatchObject({
+      wantExit: false,
+    });
+    // 01:30, 40 minutes in: the exit.
+    expect(chipsGate(facts({ now: DEEP_NIGHT, chatStartedAt: new Date(DEEP_NIGHT.getTime() - 40 * 60 * 1000) }))).toEqual({
+      ask: true,
+      wantExit: true,
+      night: true,
+    });
     expect(isNight(DAY, KYIV)).toBe(false);
+  });
+
+  it("pauses two replies after two ignored sets, then shows again", () => {
+    expect(chipsGate(facts({ ignoredInARow: 2, repliesSinceShown: 0 }))).toEqual({ ask: false, reason: "ignored" });
+    expect(chipsGate(facts({ ignoredInARow: 2, repliesSinceShown: 1 }))).toEqual({ ask: false, reason: "ignored" });
+    expect(chipsGate(facts({ ignoredInARow: 2, repliesSinceShown: 2 }))).toMatchObject({ ask: true });
+    // Ignored once more after coming back: another pause.
+    expect(chipsGate(facts({ ignoredInARow: 3, repliesSinceShown: 0 }))).toEqual({ ask: false, reason: "ignored" });
+    expect(chipsGate(facts({ ignoredInARow: 1, repliesSinceShown: 0 }))).toMatchObject({ ask: true });
   });
 });
 
@@ -149,25 +182,51 @@ describe("buildChipSet", () => {
     expect(set.items).toEqual([]);
   });
 
-  it("adds the exit last by day and first at night, where clarify and answers go", () => {
+  it("allows a step and up to two clarify continuations in the person's voice", () => {
+    const set = buildChipSet({
+      ...base,
+      verdict: verdict({
+        chips: [
+          { kind: "step", text: "Покажи моё свидание", step: "my_date" },
+          { kind: "clarify", text: "Помоги написать ему", step: "none" },
+          { kind: "clarify", text: "А что надеть?", step: "none" },
+        ],
+      }),
+    });
+    expect(set.items.map((i) => i.text)).toEqual(["Покажи моё свидание", "Помоги написать ему", "А что надеть?"]);
+    expect(set.items.some((i) => i.kind === "close")).toBe(false);
+  });
+
+  it("never adds the exit unless it is due; at night cuts to two, exit last", () => {
     const chips = [
       { kind: "step" as const, text: "Покажи моё свидание", step: "my_date" as const },
       { kind: "clarify" as const, text: "А о чём говорить?", step: "none" as const },
+      { kind: "clarify" as const, text: "Почему так?", step: "none" as const },
     ];
-    const day = buildChipSet({ ...base, wantExit: true, verdict: verdict({ chips }) });
-    expect(day.items.map((i) => i.kind)).toEqual(["step", "clarify", "close"]);
-    expect(day.items[2]!.text).toBe("На сегодня всё");
-    const night = buildChipSet({ ...base, wantExit: true, night: true, verdict: verdict({ chips }) });
-    expect(night.items.map((i) => i.kind)).toEqual(["close", "step"]);
+    const day = buildChipSet({ ...base, verdict: verdict({ chips }) });
+    expect(day.items.map((i) => i.kind)).toEqual(["step", "clarify", "clarify"]);
+    const late = buildChipSet({ ...base, night: true, verdict: verdict({ chips }) });
+    expect(late.items.map((i) => i.kind)).toEqual(["step", "clarify"]);
+    const deep = buildChipSet({ ...base, wantExit: true, night: true, verdict: verdict({ chips }) });
+    expect(deep.items.map((i) => i.kind)).toEqual(["step", "close"]);
+    expect(deep.items[1]!.text).toBe("На сегодня всё");
   });
 
-  it("shows the exit alone when the model returned nothing on a long chat", () => {
-    expect(buildChipSet({ ...base, wantExit: true, verdict: null }).items.map((i) => i.kind)).toEqual(["close"]);
+  it("shows the exit alone when the model returned nothing on a long night chat", () => {
+    expect(buildChipSet({ ...base, wantExit: true, night: true, verdict: null }).items.map((i) => i.kind)).toEqual(["close"]);
+  });
+
+  it("names why there are no chips", () => {
+    expect(buildChipSet({ ...base, verdict: null }).skip).toBe("model_none");
+    expect(buildChipSet({ ...base, verdict: verdict({ show: false }) }).skip).toBe("model_no");
+    expect(
+      buildChipSet({ ...base, verdict: verdict({ chips: [{ kind: "clarify", text: "Расскажи ещё", step: "none" }] }) }).skip,
+    ).toBe("filtered");
   });
 
   it("quiet means nothing at all, safety latches", () => {
-    expect(buildChipSet({ ...base, wantExit: true, verdict: verdict({ quiet: true }) })).toEqual({ items: [], safety: false });
-    expect(buildChipSet({ ...base, wantExit: true, verdict: verdict({ safety: true }) })).toEqual({ items: [], safety: true });
+    expect(buildChipSet({ ...base, wantExit: true, verdict: verdict({ quiet: true }) })).toEqual({ items: [], safety: false, skip: "quiet" });
+    expect(buildChipSet({ ...base, wantExit: true, verdict: verdict({ safety: true }) })).toEqual({ items: [], safety: true, skip: "safety" });
   });
 });
 
@@ -187,7 +246,7 @@ describe("generateChipSet", () => {
       callJson: async <T,>() => verdict({ chips: [{ kind: "clarify", text: "Что делать?", step: "none" }] }) as T,
       moderate: async () => true,
     });
-    expect(set).toEqual({ items: [], safety: true });
+    expect(set).toEqual({ items: [], safety: true, skip: "safety" });
   });
 
   it("fails closed when the model call fails", async () => {
@@ -196,6 +255,23 @@ describe("generateChipSet", () => {
       { callJson: async () => { throw new Error("timeout"); }, moderate: async () => false },
     );
     expect(set.items).toEqual([]);
+  });
+});
+
+describe("ignoredStreak", () => {
+  const set = (items: number, tapped: string | null = null): SuggestedRepliesAttachment => ({
+    kind: "suggested_replies",
+    items: Array.from({ length: items }, (_, i) => ({ id: `r${i + 1}`, kind: "clarify" as const, text: "x" })),
+    tapped,
+    at: "",
+  });
+
+  it("counts replies since chips and ignored sets across the pause", () => {
+    // Newest first: two skipped replies, then two ignored sets, then a tapped one.
+    expect(ignoredStreak([null, set(0), set(2), set(2), set(2, "r1")])).toEqual({ ignored: 2, sinceShown: 2 });
+    expect(ignoredStreak([set(2), set(2)])).toEqual({ ignored: 2, sinceShown: 0 });
+    expect(ignoredStreak([set(2, "r1"), set(2)])).toEqual({ ignored: 0, sinceShown: 0 });
+    expect(ignoredStreak([])).toEqual({ ignored: 0, sinceShown: 0 });
   });
 });
 

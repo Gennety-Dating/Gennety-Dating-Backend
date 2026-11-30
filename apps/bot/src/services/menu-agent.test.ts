@@ -493,13 +493,13 @@ describe("splitReplyIntoBubbles", () => {
   // doesn't, a long reply must still land as chat rather than a wall of text.
   describe("auto-split fallback for a single block", () => {
     it("splits a long multi-sentence block at the boundary nearest the midpoint", () => {
-      // Nearest-the-middle, not "before the last sentence": two balanced
-      // bubbles read as texting, a 120/14 split reads as an afterthought.
+      // Same rule as the app (`rebubble`, decision 2026-11-30-agent-bubbles, «Human voice»):
+      // over 140 characters, at the sentence break nearest the middle.
       const out = splitReplyIntoBubbles(
-        "твоё свидание в четверг в 19:00, Kyiv Food Market. адрес и карта — на карточке в «My Date». приходи к самому входу, там легко найтись.",
+        "твоё свидание в четверг в 19:00, Kyiv Food Market, это рядом с метро. адрес и карта — на карточке в «My Date». приходи к самому входу, там легко найтись.",
       );
       expect(out).toEqual([
-        "твоё свидание в четверг в 19:00, Kyiv Food Market.",
+        "твоё свидание в четверг в 19:00, Kyiv Food Market, это рядом с метро.",
         "адрес и карта — на карточке в «My Date». приходи к самому входу, там легко найтись.",
       ]);
     });
@@ -526,20 +526,20 @@ describe("splitReplyIntoBubbles", () => {
       expect(splitReplyIntoBubbles(oneSentence)).toEqual([oneSentence]);
     });
 
-    it("never produces a third bubble on its own", () => {
+    it("goes up to three bubbles, never more", () => {
       const out = splitReplyIntoBubbles(
-        "первое предложение здесь. второе предложение здесь. третье предложение здесь. четвёртое предложение здесь.",
+        "первое предложение здесь, и оно довольно длинное, чтобы было что резать на части. второе предложение здесь, тоже совсем не короткое по своей длине. третье предложение здесь, снова с подробностями, деталями и примерами. четвёртое предложение здесь, последнее в этом ответе и тоже длинное. пятое предложение здесь, чтобы точно хватило на три пузыря.",
       );
-      expect(out).toHaveLength(2);
+      expect(out).toHaveLength(3);
     });
 
     it("splits on ? too, and keeps the terminator with its sentence", () => {
       const out = splitReplyIntoBubbles(
-        "хочешь поменять место? это можно до пяти часов до свидания, кнопка «Сменить место» на карточке свидания.",
+        "хочешь поменять место, где вы встречаетесь в четверг вечером? это можно сделать до пяти часов до свидания, кнопка «Сменить место» на карточке свидания.",
       );
       expect(out).toEqual([
-        "хочешь поменять место?",
-        "это можно до пяти часов до свидания, кнопка «Сменить место» на карточке свидания.",
+        "хочешь поменять место, где вы встречаетесь в четверг вечером?",
+        "это можно сделать до пяти часов до свидания, кнопка «Сменить место» на карточке свидания.",
       ]);
     });
 
