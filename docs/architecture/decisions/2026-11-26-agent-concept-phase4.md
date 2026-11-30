@@ -36,8 +36,10 @@ proactive senders, not from the agent. Each item below changes one of them.
    settings are the bot's ⚙️ Settings menu. The toggle («💬 Вопросы о тебе:
    вкл/выкл») is there, and the API is `GET/PATCH /v1/me/notifications`
    `{ profilerQuestions }` for the iOS settings screen. No new Mini App screen
-   was built.
+   was built. **Confirmed by the founder on 2026-11-30** («бот Settings ок»).
 4. Schema: additive migration `20261126100000_profiler_pause_off_switch`
+   (approved by the founder on 2026-11-30 — the original answer named only
+   item 6's field)
    (`profiles.profiler_ignored_streak`, `profiler_paused_until`,
    `profiler_opted_out_at`).
 5. Demo mode: the same. The demo bot runs the same worker and menu; a visitor
