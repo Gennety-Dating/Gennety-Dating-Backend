@@ -11,9 +11,9 @@ Demo-only catch-up: [2026-10-29-demo.md](./2026-10-29-demo.md). Current main is 
 
 ---
 
-## **PENDING** — human voice: a hello is a hello, chips are the norm, one bubble rhythm on both surfaces (2026-11-30)
+## **Deployed 2026-12-01 (was PENDING; production file-scoped `9f0419c1`, see [2026-12-01-human-voice.md](./2026-12-01-human-voice.md))** — human voice: a hello is a hello, chips are the norm, one bubble rhythm on both surfaces (2026-11-30)
 
-Commit: `9e61672`. Decision: `docs/architecture/decisions/2026-11-30-agent-bubbles.md` → «Human voice». Founder approval: chat 2026-11-28 («Да, всё»). Production deploy NOT approved yet — land on `main` only.
+Commit: `9e61672`. Decision: `docs/architecture/decisions/2026-11-30-agent-bubbles.md` → «Human voice». Founder approval: chat 2026-11-28 («Да, всё»). Production deploy approved in chat 2026-12-01 («задеплой 9f0419c»).
 Files: `packages/shared/src/agent-concept.ts` (rules 6–9, night clock line), `packages/shared/src/agent-greeting.ts` (new: `isGreetingTurn`, `SIGNOFF_PHRASES`, `hasSignoff`), `packages/shared/src/reply-rhythm.ts` (new: `REPLY_RHYTHM`), `packages/shared/src/suggested-replies.ts` (exit night-only, ignored pause, 4 s / 5 s, `maxClarify`), `packages/shared/src/types.ts` (`agentRepliesSinceShown`), `apps/bot/src/services/prompt-builder.ts` (persona: «Human voice» + 1/2/3 rhythm; baseline fixture re-recorded), `apps/bot/src/services/chat-agent.ts` (`CHAT_ADDENDUM`, `finishReply` → `shapeReply`), `apps/bot/src/services/menu-agent.ts` (`shapeReply` before storing; `splitReplyIntoBubbles` → `rebubble`), `apps/bot/src/handlers/menu/router.ts` (0.6–1.5 s pauses, last bubble waits ≤ 2.5 s for chips), `apps/bot/src/services/reply-bubbles.ts` (`shapeReply`, `dropSignoff`, `mergeShortReply`, URL guard), `apps/bot/src/services/suggested-replies.ts` (prompt, gate, set shape, `skip`), `apps/bot/src/services/pulse/*` (two metrics), `openapi/gennety-v1.yaml` (wait 3 → 5 s, prose only), `apps/bot/evals/chat-agent.eval.ts` (five scenes).
 No schema, no migration, no new env, no dependency. Prompt cache: the persona and concept text change once, so the first calls after the restart re-read the fixed prompt at full price.
 Demo mode: identical (same rules, same post-processor, chips more frequent, night exit by the visitor's clock).
