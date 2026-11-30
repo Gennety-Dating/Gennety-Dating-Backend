@@ -39,7 +39,8 @@ proactive senders, not from the agent. Each item below changes one of them.
    was built. **Confirmed by the founder on 2026-11-30** («бот Settings ок»).
 4. Schema: additive migration `20261126100000_profiler_pause_off_switch`
    (approved by the founder on 2026-11-30 — the original answer named only
-   item 6's field)
+   item 6's field; it had already been applied on production with the
+   2026-11-26 deploy, so the approval confirms it after the fact)
    (`profiles.profiler_ignored_streak`, `profiler_paused_until`,
    `profiler_opted_out_at`).
 5. Demo mode: the same. The demo bot runs the same worker and menu; a visitor
@@ -153,5 +154,6 @@ build it.
 
 ## Deploy
 
-Not deployed. Production and both migrations wait for the founder's separate
-«да» (`docs/operations/deploy-journal/pending.md`).
+Deployed on 2026-11-26 after the founder's «Да, выкатывай»: production
+`ca1e08a6`, both migrations applied
+([deploy journal](../../operations/deploy-journal/2026-11-26-agent-concept-phase4.md)).

@@ -122,7 +122,7 @@ goes back only by reverting its commit.
      `AGENT_MEMORY_ENABLED` / `AGENT_MEMORY_USER_IDS`). Items 7 (banner kept) and 9 (advisor phase 4 waits) change no code.
 2. Ship: migrations FIRST, in order (all additive, the new code reads the columns):
    - `20261126100000_profiler_pause_off_switch` — three columns on `profiles` (schema approved by the founder
-     2026-11-30; running it on production still waits for the deploy «да»).
+     2026-11-30, after the fact: it was applied on production with this deploy on 2026-11-26).
    - `20261126120000_notify_only_dates` — one boolean on `users`.
    Then `db:generate`, the shared + bot build and restart. No new env, no flag: the changes are live with the deploy.
 3. Demo mode: the same behaviour, no branch; demo state goes with the demo reset.
