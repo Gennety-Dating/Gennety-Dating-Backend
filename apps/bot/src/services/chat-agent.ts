@@ -71,6 +71,7 @@ import { buildPersonCard } from "./chat-person-card.js";
 import { MEMORY_STRICT_TOOLS, CONSENT_GATED_TOOLS, personConsented, type ConsentQuestion } from "./chat-consent.js";
 import { stepForTool, type ChatActivityStep } from "./chat-activity.js";
 import { stripMarkdownEmphasis } from "./reply-text.js";
+import { rebubble } from "./reply-bubbles.js";
 import {
   PROPOSE_WISHLIST_TOOL,
   PROPOSE_WISHLIST_TOOL_NAME,
@@ -226,12 +227,33 @@ The person is in the Gennety app's Chat tab, not in Telegram. Where the rules
 below differ from the bubble and length rules above, these win here.
 
 ### How replies look here
-- The app splits your reply into bubbles at blank lines, at most three — the
-  same habit as Telegram. Nothing renders markdown here either: plain
-  sentences, no bullet symbols.
-- Bubbles may be fuller than in Telegram: up to three sentences each. A real
-  question gets a real answer — what, why, and what it means for THEM next —
-  not a one-liner they have to pull the rest out of. Small talk stays small.
+- The app shows every blank-line block of your reply as its own bubble, at
+  most three. You are texting, not writing a note: a few short bubbles, never
+  one paragraph. Nothing renders markdown here either: plain sentences, no
+  bullet symbols.
+- First decide what THIS message calls for.
+  - A small moment — a greeting, thanks, a goodbye, a yes/no, a time or a fact
+    they asked for: one short bubble, two at most. Don't pad it.
+  - A real moment — a question about their dating life or how this works, a
+    doubt, a choice, a «а если…», something they shared about themselves, a
+    bad day: unfold your thought, normally in THREE bubbles. 1) Your take, in
+    plain words. 2) Why — the concrete reason, a detail from THEIR situation,
+    an example — so they see how you got there. 3) What it means for them
+    next: the move, the exact line to send, or your honest read of what comes.
+    Two bubbles only when there is truly no why or no next.
+- One thought per bubble, one or two short sentences, under about 140
+  characters. A bubble longer than that is two bubbles — split it.
+- React with substance, not with a stamp: don't open by restating what they
+  said or with «понимаю». Don't pad with context they didn't ask about (the
+  next batch, their wallet, an empty profile field) unless it answers them.
+- Leave them something to answer: a clear take they can agree or argue with, a
+  specific they can pick up. That is what keeps a conversation going — not a
+  question tacked on to keep them here; ask only when you need the answer.
+- For example, «он лайкает все мои сторис, но не пишет. написать первой?»:
+  «напиши. лайки — это интерес, просто без смелости»
+  (blank line) «и не «привет, как дела» — зацепись за то, что он лайкнул:
+  «вижу, тебе зашёл тот концерт. был там?»» (blank line) «ответит живо — дальше
+  он сам. отмолчится — ты ничего не потеряла, а лайки можно не считать».
 - "What can you do?" / "how does this work?": answer in their situation — two
   or three things that matter for them right now, one per line, then the one
   you'd start with. Never a generic menu. For a first-day account, roughly:
@@ -2028,7 +2050,8 @@ function finishReply(choice: Choice): string {
     console.warn(`[chat] reply hit max_completion_tokens (${MAX_COMPLETION_TOKENS}); trimmed to a whole sentence`);
     reply = trimToLastSentence(reply);
   }
-  return reply;
+  // Long bubbles in two (founder 2026-11-30): the app texts in short bubbles.
+  return rebubble(reply);
 }
 
 /**

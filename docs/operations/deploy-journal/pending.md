@@ -11,6 +11,21 @@ Demo-only catch-up: [2026-10-29-demo.md](./2026-10-29-demo.md). Current main is 
 
 ---
 
+## **PENDING** — the app chat agent texts in a few short bubbles (2026-11-30)
+
+Decision: `docs/architecture/decisions/2026-11-30-agent-bubbles.md`.
+Files: `apps/bot/src/services/chat-agent.ts` («How replies look here», `finishReply` → `rebubble`), `apps/bot/src/services/reply-bubbles.ts` (+ test), `apps/bot/src/services/prompt-builder.ts` (`personaFor("app")` drops «default to TWO»), `apps/bot/scripts/bubbles-eval.ts`.
+No schema, no migration, no env, no dependency. Telegram unchanged. iOS: no contract change; replies simply carry more blank-line breaks.
+Eval: substantive turns 1.92 → 2.67 bubbles, single-bubble 13 % → 0 %.
+
+```bash
+cd apps/bot && pnpm exec tsx scripts/bubbles-eval.ts --out=tmp/bubbles.json
+```
+
+**Rollback:** revert the commit, sync, restart.
+
+---
+
 ## **Deployed 2026-11-28 (was PENDING; production `159b1068`, see [2026-11-28-chat-web-search-tokens.md](./2026-11-28-chat-web-search-tokens.md))** — `search_web` spends about half the tokens (2026-11-28)
 
 Decision: `docs/architecture/decisions/2026-11-28-chat-web-search.md` → «Token economy».

@@ -95,6 +95,12 @@ export function personaFor(surface: PromptSurface): string {
     "each blank-line block is delivered as its own Telegram message",
     "each blank-line block is shown as its own bubble in the app's chat",
   ).replace(
+    // The app's shape is set by its own addendum (founder 2026-11-30: «он
+    // преимущественно общается одним пузырём»): a fixed "default to TWO" here
+    // pulled every real answer down to two packed bubbles.
+    "**Write in chat bubbles, and default to TWO.**",
+    "**Write in chat bubbles — how many, see «How replies look here» below.**",
+  ).replace(
     "Your replies are sent to Telegram without any formatting renderer",
     "Your replies are shown in the app without any formatting renderer",
   );
