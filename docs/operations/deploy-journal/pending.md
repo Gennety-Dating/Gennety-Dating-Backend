@@ -11,7 +11,7 @@ Demo-only catch-up: [2026-10-29-demo.md](./2026-10-29-demo.md). Current main is 
 
 ---
 
-## **PENDING** — the app chat agent texts in a few short bubbles (2026-11-30)
+## **Deployed 2026-11-30 (was PENDING; production file-scoped `834423f9`, see [2026-11-30-agent-bubbles.md](./2026-11-30-agent-bubbles.md))** — the app chat agent texts in a few short bubbles (2026-11-30)
 
 Decision: `docs/architecture/decisions/2026-11-30-agent-bubbles.md`.
 Files: `apps/bot/src/services/chat-agent.ts` («How replies look here», `finishReply` → `rebubble`), `apps/bot/src/services/reply-bubbles.ts` (+ test), `apps/bot/src/services/prompt-builder.ts` (`personaFor("app")` drops «default to TWO»), `apps/bot/scripts/bubbles-eval.ts`.

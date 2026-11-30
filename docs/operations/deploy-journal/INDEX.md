@@ -1,12 +1,13 @@
 <!-- WHEN_TO_READ: FIRST STOP for 'has this been deployed?' / 'how was X verified?'. Grep this file, then open only the file named in the last column. -->
 <!-- SOURCE: deploy.md journal (lines 1-11500) — generated 2026-09-01 -->
 
-# Deploy journal index — 263 entries
+# Deploy journal index — 264 entries
 
 `PENDING` = queued, NOT on production. Everything else has shipped.
 
 | Status | Date | Entry | In file |
 |---|---|---|---|
+| Deployed | 2026-11-30 | Production file-scoped `834423f9`: the app chat agent texts in a few short bubbles (take, why, next; `rebubble` splits a long bubble at a sentence break, at most three); Telegram unchanged; no migration, no env | [2026-11-30-agent-bubbles.md](./2026-11-30-agent-bubbles.md) |
 | Deployed | 2026-11-28 | Production `159b1068`: `search_web` spends about half the tokens (one look-up, low reasoning, word-set cache, 30 min «not found», same-turn repeat reused); production search 12.9k in, 6.3 s, `searches=1`, repeat from cache in 36 ms | [2026-11-28-chat-web-search-tokens](./2026-11-28-chat-web-search-tokens.md) |
 | Deployed | 2026-11-28 | Production full main `6f469192`: the app chat agent searches the web itself (`search_web`, `web` step, «Looking things up» rules, 8/day 2/turn); checked with one production search (MAKEUP Black Friday, 8.4 s, cited) | [2026-11-28-chat-web-search](./2026-11-28-chat-web-search.md) |
 | Deployed | 2026-11-28 | Production full main `04e03951`: voice note carries the text typed before it (`b79cf24f`: `text` on `/v1/chat/voice`, own message, one answer, `leadMessageId`); back on full main after file-scoped `8e7d0450` / `a849fa09`; no migration, no env | [2026-11-28-full-main-voice-lead.md](./2026-11-28-full-main-voice-lead.md) |
